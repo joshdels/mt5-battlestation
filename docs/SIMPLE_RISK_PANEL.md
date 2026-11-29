@@ -1,0 +1,99 @@
+# Simple Risk Panel — install, use, and study
+
+`SimpleRiskPanel.mq5` is an **Expert Advisor (EA)**. It must be an EA because it
+needs to stay alive, react to mouse drags, read the trading account, and place
+market or pending orders. A script runs only once; an indicator should not be
+used for trade execution.
+
+> Start on an MT5 demo account. This is learning software, not a guarantee of
+> loss limits. Gaps, slippage, commissions, swaps, broker rules, and incorrect
+> inputs can make the real result differ from the estimate.
+
+## What it does
+
+- Detects the chart symbol and the account balance or equity.
+- Lets you risk either a percentage or a fixed amount in the account currency.
+- Calculates lot size automatically from Entry → Stop Loss using MT5's own
+  `OrderCalcProfit`, then rounds **down** to the broker's lot step.
+- Refuses to force the broker minimum lot when that would exceed the chosen risk.
+- Draws draggable Entry, Stop, and Target lines and shows the live R multiple.
+- Supports Market, Limit, and Stop orders for both Buy and Sell.
+- Requires two clicks to trade: **ARM ORDER**, then **CLICK AGAIN TO PLACE**.
+
+The fixed-money option is called “money,” not “dollars,” because an account may
+use USD, PHP, EUR, or another deposit currency. MT5 performs the conversion.
+
+## Install it in MT5
+
+1. In MT5, choose **File → Open Data Folder**.
+2. Open `MQL5`, then `Experts`.
+3. Copy `src/Experts/SimpleRiskPanel.mq5` from this project into that `Experts`
+   folder. You only need this one file.
+4. In MT5 press **F4** to open MetaEditor.
+5. In MetaEditor's Navigator, find `Experts/SimpleRiskPanel.mq5`, open it, and
+   press **F7** (Compile). The bottom should show `0 errors`.
+6. Return to MT5. In Navigator, right-click **Expert Advisors → Refresh**.
+7. Open the symbol chart you want, then drag **SimpleRiskPanel** onto it.
+8. Tick **Allow Algo Trading**, click OK, and turn on MT5's main **Algo Trading**
+   button. Test on a demo account first.
+
+If the panel says “Enable Algo Trading,” both the EA permission and MT5's main
+Algo Trading switch must be enabled.
+
+## Use it
+
+1. Click **BUY/SELL** to choose direction.
+2. Click **MARKET/LIMIT/STOP** to cycle the order type.
+3. Click **RISK %/RISK MONEY**, then type a positive number in the white Risk box.
+4. Drag the red Stop line. For a Buy it must be below Entry; for a Sell it must
+   be above Entry.
+5. Drag Target, or type `2` in Target R:R to place it at 2R.
+6. For a pending order, drag Entry to a broker-valid side of current price:
+   - Buy Limit below Ask; Sell Limit above Bid.
+   - Buy Stop above Ask; Sell Stop below Bid.
+7. Read the calculated lot and estimated risk. Click **ARM ORDER** once, verify
+   everything, then click the orange button again to send it.
+
+For Market mode, Entry follows the live Ask for buys or Bid for sells and cannot
+be dragged. Limit and Stop modes unlock the Entry line.
+
+## The central formula
+
+Conceptually:
+
+```text
+risk money = balance × risk percent / 100
+lot size   = risk money / expected loss for one lot from Entry to Stop
+```
+
+The code asks MT5 for the second value with `OrderCalcProfit`. That handles gold,
+forex, indices, different quote currencies, and unusual contract sizes more
+reliably than assuming every symbol has the same pip value.
+
+Example: a USD account has a $10,000 balance and uses 1% risk. Risk money is
+$100. If MT5 calculates that Entry → Stop would lose $250 for 1.00 lot, the raw
+size is `100 / 250 = 0.40` lot. The EA rounds down to the broker's lot step.
+
+## Study map
+
+Read `SimpleRiskPanel.mq5` in this order:
+
+1. Inputs and state — what the user can change and what the EA remembers.
+2. `MakeLabel`, `MakeButton`, `MakeEdit`, `MakeLine` — chart UI building blocks.
+3. `RiskMoney`, `LossForOneLot`, `CalculateLots` — automatic position sizing.
+4. `GeometryIsValid` — protects against upside-down lines and invalid pending
+   order placement.
+5. `ExecuteOrder` — the single function allowed to send an order.
+6. `OnInit`, `OnTick`, `OnTimer`, `OnChartEvent` — the MT5 event lifecycle.
+
+## Known first-version limits
+
+- One panel per chart and one trade plan per chart.
+- No partial take profits, break-even, trailing stop, or portfolio-wide risk.
+- Commission is not included in the lot calculation.
+- The panel validates direction and common pending-order rules, but the broker
+  remains the final authority on minimum stop distance, filling, and trading hours.
+- Changing chart symbol/timeframe may reload the EA and reset the drawn plan.
+
+Those limits keep version 1 readable. Add features only after the demo workflow
+is comfortable and the current file makes sense.
