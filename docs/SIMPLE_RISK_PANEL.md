@@ -20,13 +20,21 @@ used for trade execution.
 - Labels the chart lines as `ENTRY 0R`, `SL -1R`, and live `TP +xR` so the
   reward multiple remains visible while adjusting the plan.
 - Supports Market, Limit, and Stop orders for both Buy and Sell.
-- Requires two clicks to trade: **ARM ORDER**, then **CLICK AGAIN TO PLACE**.
+- Requires two clicks to trade: **ENTER TRADE**, then **CLICK AGAIN TO ENTER**.
 - Shows the current spread in native dark text, turning red only when high.
 - Shows candle time remaining for the current chart timeframe.
 - Shows total planned SL risk across open positions in money and as a percentage
   of balance/equity, and counts positions that have no SL.
 - Lets you hover and select a candle to place SL beyond its low/high plus the
   current spread; TP then moves automatically to the selected R:R.
+- With `InpSpreadComp` on (default), the spread is treated as a cost, not reward:
+  **1R is measured to the raw wick** (spread excluded), the stop sits one live
+  spread beyond the wick, and the target is `1R × R:R + one spread` so a 3R plan
+  still nets about 3R after paying the spread. This also applies when dragging.
+  Because 1R is the raw wick, the lot is sized on the raw distance, so the real
+  loss if stopped is slightly above the planned risk; the panel's estimated-loss
+  figure shows that true (padded-stop) amount. Turn `InpSpreadComp` off to size
+  and target on the full padded stop with no spread added to the target.
 - Collapses to a small header with the `-` button and expands downward with `+`.
 - Follows the current chart symbol/timeframe and restores panel preferences when
   that chart window changes market or timeframe.
@@ -68,12 +76,13 @@ Algo Trading switch must be enabled.
    be above Entry.
 5. Or click **PICK SL**, hover a candle until it is outlined, then click it. For
    BUY the stop goes below its low; for SELL it goes above its high. One current
-   spread is added as a buffer and Target moves to the selected R:R.
+   spread is added as a buffer and Target moves to the selected R:R (with
+   `InpSpreadComp` on, 1R is the raw wick and Target also clears one spread).
 6. Drag Target, or type `2` in Target R:R to place it at 2R.
 7. For a pending order, drag Entry to a broker-valid side of current price:
    - Buy Limit below Ask; Sell Limit above Bid.
    - Buy Stop above Ask; Sell Stop below Bid.
-8. Read the calculated lot and estimated risk. Click **ARM ORDER** once, verify
+8. Read the calculated lot and estimated risk. Click **ENTER TRADE** once, verify
    everything, then click the dark confirmation button again to send it.
 
 For Market mode, Entry follows the live Ask for buys or Bid for sells and cannot

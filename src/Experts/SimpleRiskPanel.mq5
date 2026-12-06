@@ -7,7 +7,7 @@
 //| Slippage, gaps, commissions, and swaps can change the real loss. |
 //+------------------------------------------------------------------+
 #property copyright "MT5 Battlestation"
-#property version   "1.20"
+#property version   "1.21"
 #property strict
 
 #include <Trade/Trade.mqh>
@@ -22,6 +22,7 @@ input ulong  InpMagic       = 26011201;  // Identifies this EA's orders
 input int    InpDeviation   = 20;        // Market-order slippage in points
 input int    InpSpreadWarn  = 25;        // Reserved warning threshold (points)
 input int    InpSpreadHigh  = 50;        // Red spread threshold (points)
+input bool   InpSpreadComp  = true;      // SL = wick + live spread; TP compensates it
 
 //--- One trade object is enough for all market and pending orders.
 CTrade trade;
@@ -47,7 +48,15 @@ const color UI_MUTED   = C'96,96,96';
 const color UI_ENTRY   = C'70,70,70';
 const color UI_STOP    = C'220,20,60';
 const color UI_TARGET  = C'30,144,255';
+//--- Classic Windows dialog group boxes and primary trade buttons.
+const color UI_GROUP   = C'236,236,236';   // group-box fill
+const color UI_GROUPB  = C'150,150,150';   // group-box border
+const color UI_CAPTION = C'10,36,106';     // title-bar band (classic blue)
+const color UI_BUY     = C'30,120,220';    // Buy button (blue)
+const color UI_SELL    = C'205,45,55';     // Sell button (red)
+const color UI_ARMED   = C'255,140,0';     // armed/confirm state (orange)
 const long  UI_Z_PANEL = 1000;
+const long  UI_Z_GROUP = 1005;
 const long  UI_Z_ITEM  = 1010;
 
 //--- Small state machine for the panel.
@@ -61,8 +70,10 @@ int    hover_shift = -1;
 double risk_value  = 1.0;
 double desired_rr  = 2.0;
 double entry_price = 0.0;
-double stop_price  = 0.0;
+double stop_price  = 0.0;      // the real protective stop sent to the broker
+double raw_stop_price = 0.0;   // 1R basis: the stop level BEFORE the spread buffer
 double target_price= 0.0;
+bool   spread_comp = true;     // mirrors InpSpreadComp, loaded in OnInit
 
 //+------------------------------------------------------------------+
 //| Helpers: prices, colors, and object creation                     |
@@ -70,6 +81,12 @@ double target_price= 0.0;
 double NPrice(const double p)
   {
    return NormalizeDouble(p,(int)SymbolInfoInteger(_Symbol,SYMBOL_DIGITS));
+  }
+
+// The current spread expressed as a price distance (points x point size).
+double SpreadPrice()
+  {
+   return (double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD)*_Point;
   }
 
 double MidPrice()
@@ -214,6 +231,29 @@ void MakeDivider(const string id,const int y)
    ObjectSetInteger(0,name,OBJPROP_ZORDER,UI_Z_ITEM);
   }
 
+// A titled group box in the classic Windows dialog style: a bordered frame
+// with a caption at its top-left. Controls are created afterwards so they
+// stack above the frame (MT5 draws foreground objects in creation order).
+void MakeGroup(const string id,const string title,const int x,const int y,
+               const int w,const int h)
+  {
+   string name=PFX+id;
+   ObjectCreate(0,name,OBJ_RECTANGLE_LABEL,0,0,0);
+   ObjectSetInteger(0,name,OBJPROP_CORNER,CORNER_LEFT_UPPER);
+   ObjectSetInteger(0,name,OBJPROP_XDISTANCE,x);
+   ObjectSetInteger(0,name,OBJPROP_YDISTANCE,y);
+   ObjectSetInteger(0,name,OBJPROP_XSIZE,w);
+   ObjectSetInteger(0,name,OBJPROP_YSIZE,h);
+   ObjectSetInteger(0,name,OBJPROP_BGCOLOR,UI_GROUP);
+   ObjectSetInteger(0,name,OBJPROP_BORDER_TYPE,BORDER_FLAT);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,UI_GROUPB);
+   ObjectSetInteger(0,name,OBJPROP_SELECTABLE,false);
+   ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
+   ObjectSetInteger(0,name,OBJPROP_BACK,false);
+   ObjectSetInteger(0,name,OBJPROP_ZORDER,UI_Z_GROUP);
+   MakeLabel(id+"_T",title,x+8,y+5,UI_MUTED,7);
+  }
+
 //+------------------------------------------------------------------+
 //| Risk engine                                                      |
 //+------------------------------------------------------------------+
@@ -263,11 +303,17 @@ double CalculateLots(const double entry,const double stop)
    return NormalizeDouble(lots,VolumeDigits(step));
   }
 
+// R:R measured on the RAW risk (entry to the wick, before the spread buffer).
+// The spread added to the target is a cost, not reward, so it is removed here —
+// this is the exact inverse of PutTargetAtRR(), so the typed and shown R:R match.
 double CurrentRR()
   {
-   double risk=MathAbs(entry_price-stop_price);
-   if(risk<=0.0) return 0.0;
-   return MathAbs(target_price-entry_price)/risk;
+   double rawR=MathAbs(entry_price-raw_stop_price);
+   if(rawR<=0.0) return 0.0;
+   double comp=spread_comp ? SpreadPrice() : 0.0;
+   double reward=MathAbs(target_price-entry_price)-comp;
+   if(reward<0.0) reward=0.0;
+   return reward/rawR;
   }
 
 // Sum the loss at each open position's SL. Positions without an SL are shown
@@ -297,11 +343,17 @@ double OpenPositionRisk(int &without_sl)
 //+------------------------------------------------------------------+
 //| Line logic                                                       |
 //+------------------------------------------------------------------+
+// Target = (RR x raw risk) + one live spread. The raw risk is measured to the
+// wick, not the spread-padded stop, so a "3R" plan targets 3x the pattern's risk
+// and then clears the spread you pay to exit. Uses the live spread each call, so
+// it stays correct when picking a candle, dragging, or editing the R:R.
 void PutTargetAtRR()
   {
-   double distance=MathAbs(entry_price-stop_price);
-   target_price=NPrice(is_buy ? entry_price+distance*desired_rr
-                              : entry_price-distance*desired_rr);
+   double rawR=MathAbs(entry_price-raw_stop_price);
+   double comp=spread_comp ? SpreadPrice() : 0.0;
+   double distance=rawR*desired_rr+comp;
+   target_price=NPrice(is_buy ? entry_price+distance
+                              : entry_price-distance);
    ObjectSetDouble(0,LINE_T,OBJPROP_PRICE,target_price);
   }
 
@@ -317,6 +369,7 @@ void ResetLines()
    else if(order_mode==1) entry_price=NPrice(is_buy ? ask-gap : bid+gap);
    else entry_price=NPrice(is_buy ? ask+gap : bid-gap);
    stop_price=NPrice(is_buy ? entry_price-gap : entry_price+gap);
+   raw_stop_price=stop_price; // a default stop is not padded, so 1R = full stop
    PutTargetAtRR();
    ObjectSetDouble(0,LINE_E,OBJPROP_PRICE,entry_price);
    ObjectSetDouble(0,LINE_S,OBJPROP_PRICE,stop_price);
@@ -360,14 +413,21 @@ void HighlightCandle(const int shift)
 
 void ApplyCandleStop(const int shift)
   {
-   double buffer=(double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD)*_Point;
-   stop_price=NPrice(is_buy ? iLow(_Symbol,_Period,shift)-buffer
-                            : iHigh(_Symbol,_Period,shift)+buffer);
+   double wick=is_buy ? iLow(_Symbol,_Period,shift)
+                      : iHigh(_Symbol,_Period,shift);
+   double buffer=SpreadPrice();
+   // The real stop always sits one live spread beyond the wick so ordinary
+   // spread widening does not clip it.
+   stop_price=NPrice(is_buy ? wick-buffer : wick+buffer);
+   // With compensation on, 1R is the raw wick distance (spread excluded from the
+   // reward multiple); otherwise 1R is the padded stop, matching older behaviour.
+   raw_stop_price=NPrice(spread_comp ? wick : stop_price);
    ObjectSetDouble(0,LINE_S,OBJPROP_PRICE,stop_price);
    PutTargetAtRR();
    CancelCandlePick();
    SavePlanState();
-   Disarm("SL set from candle + spread");
+   Disarm(spread_comp ? "SL = wick + spread; TP compensates spread"
+                      : "SL set from candle + spread");
   }
 
 bool GeometryIsValid(string &why)
@@ -454,6 +514,7 @@ bool RestorePlanState()
    desired_rr=MathMax(0.1,RiskManagementAgent::LoadNumber(PlanField("rr"),desired_rr));
    entry_price=NPrice(saved_entry);
    stop_price=NPrice(saved_stop);
+   raw_stop_price=stop_price; // saved plans store only the final stop
    target_price=NPrice(saved_target);
 
    if(order_mode==0)
@@ -475,24 +536,41 @@ bool RestorePlanState()
 void SetExpanded(const bool show)
   {
    expanded=show;
-   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,expanded?332:40);
+   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,expanded?318:42);
    SetText("Collapse",expanded?"-":"+");
-   string ids[]={"Divider1","MarketSection","Symbol","Divider2","PlanSection",
-                 "Side","Order","RiskMode","RRCaption","PickSL","Reset","Metrics",
-                 "Divider3","AccountSection","Exposure","Divider4","Execute","Status"};
+   string ids[]={"GroupAcct","GroupAcct_T","Symbol","Exposure",
+                 "GroupOrder","GroupOrder_T","Order","PickSL","Reset",
+                 "GroupRisk","GroupRisk_T","RiskMode","RRCaption","CalcRisk",
+                 "Metrics","Side","Execute","Status"};
    for(int i=0;i<ArraySize(ids);i++)
       ObjectSetInteger(0,PFX+ids[i],OBJPROP_TIMEFRAMES,expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
    ObjectSetInteger(0,EDIT_RISK,OBJPROP_TIMEFRAMES,expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
    ObjectSetInteger(0,EDIT_RR,OBJPROP_TIMEFRAMES,expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
+   // OBJ_EDIT does not reliably obey the show/hide timeframe flag, so also move
+   // the two edit boxes off-canvas when collapsed to guarantee they disappear.
+   ObjectSetInteger(0,EDIT_RISK,OBJPROP_XDISTANCE,expanded?182:-1000);
+   ObjectSetInteger(0,EDIT_RR,OBJPROP_XDISTANCE,expanded?214:-1000);
    SavePanelState();
+  }
+
+// Two-step controls: a coloured Side selector (blue BUY / red SELL) and a
+// separate ARM ORDER button. Click Side to choose direction, ARM to arm, then
+// click again to place. The armed button turns orange so the confirm step is
+// unmistakable.
+void RenderTradeButtons()
+  {
+   SetText("Side",is_buy?"BUY":"SELL");
+   ObjectSetInteger(0,PFX+"Side",OBJPROP_BGCOLOR,is_buy?UI_BUY:UI_SELL);
+   ObjectSetInteger(0,PFX+"Side",OBJPROP_COLOR,clrWhite);
+   SetText("Execute",armed?"CLICK AGAIN TO ENTER":"ENTER TRADE");
+   ObjectSetInteger(0,PFX+"Execute",OBJPROP_BGCOLOR,armed?UI_ARMED:UI_FACE);
+   ObjectSetInteger(0,PFX+"Execute",OBJPROP_COLOR,armed?clrWhite:UI_TEXT);
   }
 
 void Disarm(const string status="Ready")
   {
    armed=false;
-   SetText("Execute","ARM ORDER");
-   ObjectSetInteger(0,PFX+"Execute",OBJPROP_BGCOLOR,UI_FACE);
-   ObjectSetInteger(0,PFX+"Execute",OBJPROP_COLOR,UI_TEXT);
+   RenderTradeButtons();
    SetText("Status",status);
   }
 
@@ -508,10 +586,12 @@ void RefreshPanel()
      }
    else ObjectSetInteger(0,LINE_E,OBJPROP_SELECTABLE,true);
 
-   double lots=CalculateLots(entry_price,stop_price);
+   // Lot size uses the raw 1R distance (entry to wick). The displayed loss uses
+   // the REAL padded stop, so if the spread buffer makes the true risk larger
+   // than the planned amount, the panel shows that larger number honestly.
+   double lots=CalculateLots(entry_price,raw_stop_price);
    double estimated_loss=lots*LossForOneLot(entry_price,stop_price);
    string currency=AccountInfoString(ACCOUNT_CURRENCY);
-   string side=is_buy ? "BUY" : "SELL";
    string why="";
    bool valid=GeometryIsValid(why);
 
@@ -524,10 +604,10 @@ void RefreshPanel()
            RiskManagementAgent::Duration(RiskManagementAgent::CandleSecondsLeft(_Symbol,(ENUM_TIMEFRAMES)_Period)),
            (int)spread));
    ObjectSetInteger(0,PFX+"Symbol",OBJPROP_COLOR,spread_color);
-   SetText("Side",side);
    SetText("Order",ModeText());
    SetText("RiskMode",use_percent?"RISK %":"RISK MONEY");
-   SetText("Metrics",StringFormat("Lot %.*f  |  %.2f %s  |  1:%.2f",
+   SetText("CalcRisk",StringFormat("Calc risk  %.2f %s",RiskMoney(),currency));
+   SetText("Metrics",StringFormat("Lot %.*f   |   -%.2f %s   |   1:%.2f",
            VolumeDigits(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP)),lots,
            estimated_loss,currency,CurrentRR()));
 
@@ -573,7 +653,9 @@ void ExecuteOrder()
    double actual_entry=(order_mode==0)
       ? SymbolInfoDouble(_Symbol,is_buy?SYMBOL_ASK:SYMBOL_BID)
       : entry_price;
-   double lots=CalculateLots(actual_entry,stop_price);
+   // Size on the raw 1R distance to match the panel; the broker SL is still the
+   // padded stop_price sent below.
+   double lots=CalculateLots(actual_entry,raw_stop_price);
    if(lots<=0.0)
      {
       MessageBox("No safe broker-valid lot size","TRADE FAILED",MB_OK|MB_ICONERROR);
@@ -635,6 +717,7 @@ int OnInit()
    trade.SetExpertMagicNumber(InpMagic);
    trade.SetDeviationInPoints(InpDeviation);
    trade.SetTypeFillingBySymbol(_Symbol);
+   spread_comp=InpSpreadComp;
    // Restore preferences saved for this chart window. Changing symbol or
    // timeframe reinitializes an EA, but ChartID remains the same.
    risk_value=RiskManagementAgent::LoadNumber("risk",InpRiskPercent);
@@ -650,8 +733,8 @@ int OnInit()
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_CORNER,CORNER_LEFT_UPPER);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_XDISTANCE,10);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_YDISTANCE,25);
-   ObjectSetInteger(0,PFX+"Panel",OBJPROP_XSIZE,300);
-   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,332);
+   ObjectSetInteger(0,PFX+"Panel",OBJPROP_XSIZE,320);
+   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,318);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_BGCOLOR,UI_PANEL);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_BORDER_COLOR,UI_BORDER);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_SELECTABLE,false);
@@ -659,37 +742,51 @@ int OnInit()
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_BACK,false);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_ZORDER,UI_Z_PANEL);
 
-   // Header band
-   MakeLabel("Title","Risk Manager",22,34,UI_TEXT,10);
-   MakeButton("Collapse","-",272,30,26,20);
-   MakeDivider("Divider1",56);
+   // Title bar: a classic blue caption band with white title and a collapse box.
+   // Caption, Title, and Collapse stay visible when collapsed (not in the
+   // SetExpanded toggle list), so the header always reads.
+   ObjectCreate(0,PFX+"Caption",OBJ_RECTANGLE_LABEL,0,0,0);
+   ObjectSetInteger(0,PFX+"Caption",OBJPROP_CORNER,CORNER_LEFT_UPPER);
+   ObjectSetInteger(0,PFX+"Caption",OBJPROP_XDISTANCE,10);
+   ObjectSetInteger(0,PFX+"Caption",OBJPROP_YDISTANCE,25);
+   ObjectSetInteger(0,PFX+"Caption",OBJPROP_XSIZE,320);
+   ObjectSetInteger(0,PFX+"Caption",OBJPROP_YSIZE,22);
+   ObjectSetInteger(0,PFX+"Caption",OBJPROP_BGCOLOR,UI_CAPTION);
+   ObjectSetInteger(0,PFX+"Caption",OBJPROP_BORDER_TYPE,BORDER_FLAT);
+   ObjectSetInteger(0,PFX+"Caption",OBJPROP_COLOR,UI_CAPTION);
+   ObjectSetInteger(0,PFX+"Caption",OBJPROP_SELECTABLE,false);
+   ObjectSetInteger(0,PFX+"Caption",OBJPROP_HIDDEN,true);
+   ObjectSetInteger(0,PFX+"Caption",OBJPROP_BACK,false);
+   ObjectSetInteger(0,PFX+"Caption",OBJPROP_ZORDER,UI_Z_GROUP);
+   MakeLabel("Title","RISK MANAGER",20,30,clrWhite,9);
+   MakeButton("Collapse","-",302,27,20,18);
 
-   // Account exposure first: the trader sees existing risk before planning more.
-   MakeLabel("AccountSection","ACCOUNT RISK",22,66,UI_MUTED,7);
-   MakeLabel("Exposure","",22,80,UI_TEXT,9);
-   MakeDivider("Divider2",102);
+   // Account exposure and market context first, so existing risk is seen before
+   // planning more. One titled group, full width.
+   MakeGroup("GroupAcct","ACCOUNT & MARKET",16,52,308,52);
+   MakeLabel("Symbol","",24,70,UI_TEXT,9);
+   MakeLabel("Exposure","",24,88,UI_TEXT,9);
 
-   // Market context directly below account risk.
-   MakeLabel("MarketSection","MARKET",22,110,UI_MUTED,7);
-   MakeLabel("Symbol","",22,124,UI_TEXT,9);
-   MakeDivider("Divider3",146);
+   // Left group: order type and stop-loss tools.
+   MakeGroup("GroupOrder","ORDER & STOP",16,110,150,116);
+   MakeButton("Order","MARKET",24,128,134,24);
+   MakeButton("PickSL","PICK SL",24,158,134,24);
+   MakeButton("Reset","RESET",24,188,134,24);
 
-   // Plan: direction + type, then risk inputs, then tools
-   MakeLabel("PlanSection","PLAN",22,154,UI_MUTED,7);
-   MakeButton("Side","BUY",22,168,134,24);
-   MakeButton("Order","MARKET",164,168,134,24);
-   MakeButton("RiskMode","RISK %",22,200,104,24);
-   MakeEdit(EDIT_RISK,DoubleToString(risk_value,2),132,200,70,24);
-   MakeLabel("RRCaption","R:R",212,206,UI_TEXT);
-   MakeEdit(EDIT_RR,DoubleToString(desired_rr,2),240,200,58,24);
-   MakeButton("PickSL","PICK SL",22,232,134,24);
-   MakeButton("Reset","RESET",164,232,134,24);
-   MakeLabel("Metrics","",22,264,UI_TEXT,9);
-   MakeDivider("Divider4",290);
+   // Right group: risk sizing inputs and the calculated money risk.
+   MakeGroup("GroupRisk","RISK SETTINGS",174,110,150,116);
+   MakeButton("RiskMode","RISK %",182,128,134,22);
+   MakeEdit(EDIT_RISK,DoubleToString(risk_value,2),182,154,134,22);
+   MakeLabel("RRCaption","R:R",182,184,UI_TEXT,8);
+   MakeEdit(EDIT_RR,DoubleToString(desired_rr,2),214,180,102,22);
+   MakeLabel("CalcRisk","",182,208,UI_MUTED,8);
 
-   // Execute
-   MakeButton("Execute","ARM ORDER",22,300,276,30);
-   MakeLabel("Status","Ready",22,338,UI_MUTED,8);
+   // Result line, then the primary Buy/Sell actions and status.
+   MakeLabel("Metrics","",24,234,UI_TEXT,9);
+   MakeButton("Side","BUY",16,252,150,34);
+   MakeButton("Execute","ENTER TRADE",174,252,150,34);
+   MakeLabel("Status","Ready",24,294,UI_MUTED,8);
+   RenderTradeButtons();
 
    double mid=MidPrice();
    MakeLine(LINE_E,mid,UI_ENTRY,STYLE_DOT);
@@ -755,6 +852,9 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
       entry_price=ObjectGetDouble(0,LINE_E,OBJPROP_PRICE);
       stop_price=ObjectGetDouble(0,LINE_S,OBJPROP_PRICE);
       target_price=ObjectGetDouble(0,LINE_T,OBJPROP_PRICE);
+      // A hand-dragged stop is placed exactly where the user wants it, so there
+      // is no spread buffer to strip: 1R is the full dragged distance.
+      if(sparam==LINE_S) raw_stop_price=stop_price;
       desired_rr=CurrentRR();
       ObjectSetString(0,EDIT_RR,OBJPROP_TEXT,DoubleToString(desired_rr,2));
       AutoPendingMode(); // Limit vs Stop follows where the entry line now sits
@@ -848,9 +948,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
          else
            {
             armed=true;
-            SetText("Execute","CLICK AGAIN TO PLACE");
-            ObjectSetInteger(0,PFX+"Execute",OBJPROP_BGCOLOR,UI_ENTRY);
-            ObjectSetInteger(0,PFX+"Execute",OBJPROP_COLOR,clrWhite);
+            RenderTradeButtons();
             SetText("Status","ARMED - verify side, prices, risk, and lot");
            }
         }

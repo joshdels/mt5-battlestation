@@ -21,6 +21,8 @@ Use the specialist playbooks in `.agents/` when the work touches their scope:
 - `.agents/mt5-ui-agent.md` for chart panels, controls, icons, and drawings.
 - `.agents/trading-safety-agent.md` for sizing, validation, and order execution.
 - `.agents/build-verification-agent.md` for compilation and release checks.
+- `.agents/candle-scanner-agent.md` for pin detection, multi-symbol scheduling,
+  saved watchlists, duplicate protection, and scanner alerts.
 
 ## Project Layout
 
@@ -92,10 +94,14 @@ Use the specialist playbooks in `.agents/` when the work touches their scope:
 For MQL5 changes:
 
 1. Run `git diff --check`.
-2. Compile the affected `.mq5` in MetaEditor.
-3. Require `0 errors, 0 warnings` unless a known warning is documented.
+2. Compile the affected `.mq5` in MetaEditor. MetaEditor can also build headlessly
+   from the command line; see `.agents/build-verification-agent.md` for the
+   verified recipe (its exit code is unreliable — read the UTF-16 build log).
+3. Require `0 errors, 0 warnings` unless a known warning is documented. Keep
+   `#property version` at `1.00` or higher: a `0.x` major warns as incompatible
+   with MQL5 Market.
 4. Copy the newly generated `.ex5` into the matching `src/Experts/` location
-   only after a successful build.
+   only after a successful build, and confirm its timestamp advanced.
 5. For UI changes, manually verify foreground layering, button release, collapse
    behavior, line dragging, and readability on an MT5 chart.
 6. For trading changes, test BUY and SELL plus Market, Limit, and Stop workflows

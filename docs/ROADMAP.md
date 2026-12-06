@@ -67,3 +67,9 @@ until **Step 6**; by then the files in `src/Include/Battlestation/` will make
 sense. `SpreadAgent.mqh` is the fully-worked example to copy.
 
 Start at Step 0. Don't skip ahead.
+
+## Additional runnable tool
+
+- **Candle Scanner EA:** `src/Experts/CandleScanner.mq5` runs independently on
+  a dedicated chart. It scans a saved pair/timeframe checklist on closed candles
+  and produces alerts only; see `docs/CANDLE_SCANNER.md`.

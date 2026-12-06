@@ -19,6 +19,17 @@ and drawings.
 - Compile after edits and request an in-terminal visual check when one cannot be
   performed automatically.
 
+## Known MT5 object quirks
+
+- Collapsing a panel by setting `OBJPROP_TIMEFRAMES` to `OBJ_NO_PERIODS` hides
+  labels, buttons, and rectangles reliably, but **`OBJ_EDIT` fields do not hide
+  this way**. Move edit boxes off-canvas (e.g. a large negative `OBJPROP_XDISTANCE`)
+  when collapsed and restore their real X when expanded. Verify every edit box
+  disappears in the collapsed state.
+- MT5 stacks foreground objects by creation order; `OBJPROP_ZORDER` governs click
+  priority, not draw order. After drawing chart markers, recreate the panel last
+  so it stays an opaque layer above them.
+
 ## Boundaries
 
 Do not change sizing formulas, order validation, or execution semantics merely to
