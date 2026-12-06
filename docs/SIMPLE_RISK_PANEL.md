@@ -17,8 +17,19 @@ used for trade execution.
   `OrderCalcProfit`, then rounds **down** to the broker's lot step.
 - Refuses to force the broker minimum lot when that would exceed the chosen risk.
 - Draws draggable Entry, Stop, and Target lines and shows the live R multiple.
+- Labels the chart lines as `ENTRY 0R`, `SL -1R`, and live `TP +xR` so the
+  reward multiple remains visible while adjusting the plan.
 - Supports Market, Limit, and Stop orders for both Buy and Sell.
 - Requires two clicks to trade: **ARM ORDER**, then **CLICK AGAIN TO PLACE**.
+- Shows the current spread in native dark text, turning red only when high.
+- Shows candle time remaining for the current chart timeframe.
+- Shows total planned SL risk across open positions in money and as a percentage
+  of balance/equity, and counts positions that have no SL.
+- Lets you hover and select a candle to place SL beyond its low/high plus the
+  current spread; TP then moves automatically to the selected R:R.
+- Collapses to a small header with the `-` button and expands downward with `+`.
+- Follows the current chart symbol/timeframe and restores panel preferences when
+  that chart window changes market or timeframe.
 
 The fixed-money option is called “money,” not “dollars,” because an account may
 use USD, PHP, EUR, or another deposit currency. MT5 performs the conversion.
@@ -27,15 +38,23 @@ use USD, PHP, EUR, or another deposit currency. MT5 performs the conversion.
 
 1. In MT5, choose **File → Open Data Folder**.
 2. Open `MQL5`, then `Experts`.
-3. Copy `src/Experts/SimpleRiskPanel.mq5` from this project into that `Experts`
-   folder. You only need this one file.
-4. In MT5 press **F4** to open MetaEditor.
-5. In MetaEditor's Navigator, find `Experts/SimpleRiskPanel.mq5`, open it, and
+3. Copy `src/Experts/SimpleRiskPanel.mq5` into `MQL5/Experts/Battlestation`.
+4. Copy `src/Include/Battlestation/Agents/RiskManagement` into
+   `MQL5/Include/Battlestation/Agents/RiskManagement`.
+5. In MT5 press **F4** to open MetaEditor.
+6. In MetaEditor's Navigator, find
+   `Experts/Battlestation/SimpleRiskPanel.mq5`, open it, and
    press **F7** (Compile). The bottom should show `0 errors`.
-6. Return to MT5. In Navigator, right-click **Expert Advisors → Refresh**.
-7. Open the symbol chart you want, then drag **SimpleRiskPanel** onto it.
-8. Tick **Allow Algo Trading**, click OK, and turn on MT5's main **Algo Trading**
+7. Return to MT5. In Navigator, right-click **Expert Advisors → Refresh**.
+8. Open the symbol chart you want, then drag **SimpleRiskPanel** onto it.
+9. Tick **Allow Algo Trading**, click OK, and turn on MT5's main **Algo Trading**
    button. Test on a demo account first.
+
+The EA includes
+`src/Include/Battlestation/Agents/RiskManagement/RiskManagementAgent.mqh`.
+When copying manually, keep that file under the same `MQL5/Include/Battlestation/`
+path. Alternatively, copy this repository's `src/Include/Battlestation` folder
+into MT5's `MQL5/Include` folder before compiling.
 
 If the panel says “Enable Algo Trading,” both the EA permission and MT5's main
 Algo Trading switch must be enabled.
@@ -47,15 +66,47 @@ Algo Trading switch must be enabled.
 3. Click **RISK %/RISK MONEY**, then type a positive number in the white Risk box.
 4. Drag the red Stop line. For a Buy it must be below Entry; for a Sell it must
    be above Entry.
-5. Drag Target, or type `2` in Target R:R to place it at 2R.
-6. For a pending order, drag Entry to a broker-valid side of current price:
+5. Or click **PICK SL**, hover a candle until it is outlined, then click it. For
+   BUY the stop goes below its low; for SELL it goes above its high. One current
+   spread is added as a buffer and Target moves to the selected R:R.
+6. Drag Target, or type `2` in Target R:R to place it at 2R.
+7. For a pending order, drag Entry to a broker-valid side of current price:
    - Buy Limit below Ask; Sell Limit above Bid.
    - Buy Stop above Ask; Sell Stop below Bid.
-7. Read the calculated lot and estimated risk. Click **ARM ORDER** once, verify
-   everything, then click the orange button again to send it.
+8. Read the calculated lot and estimated risk. Click **ARM ORDER** once, verify
+   everything, then click the dark confirmation button again to send it.
 
 For Market mode, Entry follows the live Ask for buys or Bid for sells and cannot
 be dragged. Limit and Stop modes unlock the Entry line.
+
+The market row includes the current timeframe countdown, for example
+`EURUSD M15 | 00:08:31 | 12 pt`. It uses the broker's trade-server clock.
+
+## Moving between charts and symbols
+
+The panel always reads MT5's current `_Symbol` and `_Period`. If you change the
+symbol or timeframe in the same chart window, MT5 reloads the EA. Panel settings
+and the Entry, Stop, and Target plan are restored using terminal global variables.
+Price plans are keyed by chart, symbol, and timeframe, so EURUSD prices are never
+reused on XAUUSD. Unsafe stale geometry is reset automatically.
+
+MT5 EAs belong to chart windows, so one EA cannot visually jump between several
+open windows. To have the panel everywhere, attach it to each chart or save a
+chart template containing the EA and apply that template to your charts.
+
+### Apply the panel template to every open chart
+
+1. Configure one chart with `SimpleRiskPanel` and the indicators you want.
+2. Right-click that chart and choose **Template → Save Template**. Save it as
+   `BattlestationRiskPanel.tpl`.
+3. Install and compile
+   `src/Scripts/ApplyPanelTemplateToAllCharts.mq5` under `MQL5/Scripts`.
+4. Run the script once from Navigator → Scripts.
+5. Confirm the warning. The script applies the template to all open charts and
+   processes its own chart last.
+
+Applying a template replaces every target chart's current appearance,
+indicators, and EA settings. It does not close positions or pending orders.
 
 ## The central formula
 
@@ -86,14 +137,15 @@ Read `SimpleRiskPanel.mq5` in this order:
 5. `ExecuteOrder` — the single function allowed to send an order.
 6. `OnInit`, `OnTick`, `OnTimer`, `OnChartEvent` — the MT5 event lifecycle.
 
-## Known first-version limits
+## Known limits
 
 - One panel per chart and one trade plan per chart.
 - No partial take profits, break-even, trailing stop, or portfolio-wide risk.
 - Commission is not included in the lot calculation.
 - The panel validates direction and common pending-order rules, but the broker
   remains the final authority on minimum stop distance, filling, and trading hours.
-- Changing chart symbol/timeframe may reload the EA and reset the drawn plan.
+- Each chart/symbol/timeframe keeps its own saved price plan. Unsafe stale plans
+  reset instead of being restored.
 
 Those limits keep version 1 readable. Add features only after the demo workflow
 is comfortable and the current file makes sense.
