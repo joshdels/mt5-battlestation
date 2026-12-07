@@ -21,6 +21,7 @@ used for trade execution.
   reward multiple remains visible while adjusting the plan.
 - Supports Market, Limit, and Stop orders for both Buy and Sell.
 - Requires two clicks to trade: **ENTER TRADE**, then **CLICK AGAIN TO ENTER**.
+- Plays MT5's native successful-operation sound after an order is accepted.
 - Shows the current spread in native dark text, turning red only when high.
 - Shows candle time remaining for the current chart timeframe.
 - Shows total planned SL risk across open positions in money and as a percentage
@@ -36,6 +37,8 @@ used for trade execution.
   figure shows that true (padded-stop) amount. Turn `InpSpreadComp` off to size
   and target on the full padded stop with no spread added to the target.
 - Collapses to a small header with the `-` button and expands downward with `+`.
+- Hides and locks the Entry, Stop Loss, and Take Profit drawings while collapsed,
+  then restores the same trade plan when expanded.
 - Follows the current chart symbol/timeframe and restores panel preferences when
   that chart window changes market or timeframe.
 
@@ -102,6 +105,10 @@ reused on XAUUSD. Unsafe stale geometry is reset automatically.
 MT5 EAs belong to chart windows, so one EA cannot visually jump between several
 open windows. To have the panel everywhere, attach it to each chart or save a
 chart template containing the EA and apply that template to your charts.
+
+For chart-only pin and doji drawings alongside this EA, attach the
+`CandleMarkers` custom indicator. MT5 permits indicators and one EA on the same
+chart; do not attach the separate `CandleScanner` EA to that chart.
 
 ### Apply the panel template to every open chart
 

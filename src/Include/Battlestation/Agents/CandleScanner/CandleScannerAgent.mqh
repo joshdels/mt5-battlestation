@@ -6,6 +6,7 @@
 #define BS_CANDLESCANNERAGENT_MQH
 
 #include "../../Core/IAgent.mqh"
+#include "CandlePatternDetector.mqh"
 
 //--- Native MT5 visual language, shared with SimpleRiskPanel: light raised
 //--- controls on a soft grey face, system text, a restrained dark-grey active
@@ -227,24 +228,8 @@ private:
 
    int PinWickSide(const MqlRates &bar) const
      {
-      double range=bar.high-bar.low;
-      if(range<=0.0) return 0;
-      double body=MathAbs(bar.close-bar.open);
-      double safe_body=MathMax(body,range*0.02);
-      double upper=bar.high-MathMax(bar.open,bar.close);
-      double lower=MathMin(bar.open,bar.close)-bar.low;
-      bool upper_pin=(upper>=safe_body*m_min_wick_body &&
-                      upper/range>=m_min_wick_range &&
-                      lower/range<=m_max_opposite_range &&
-                      MathMax(bar.open,bar.close)<=bar.low+range*0.40);
-      bool lower_pin=(lower>=safe_body*m_min_wick_body &&
-                      lower/range>=m_min_wick_range &&
-                      upper/range<=m_max_opposite_range &&
-                      MathMin(bar.open,bar.close)>=bar.low+range*0.60);
-      if(upper_pin && lower_pin) return (upper>=lower ? -1 : 1);
-      if(lower_pin) return 1;
-      if(upper_pin) return -1;
-      return 0;
+      return CandlePatternDetector::PinWickSide(bar,m_min_wick_body,
+              m_min_wick_range,m_max_opposite_range);
      }
 
    // The rejection wick: lower tail for a bullish pin, upper head for a bearish
@@ -252,19 +237,14 @@ private:
    // rejection candle can close either way.
    double DominantWick(const MqlRates &bar,const int side) const
      {
-      if(side>0) return MathMin(bar.open,bar.close)-bar.low;   // lower tail
-      if(side<0) return bar.high-MathMax(bar.open,bar.close);  // upper head
-      return 0.0;
+      return CandlePatternDetector::DominantWick(bar,side);
      }
 
    // Average full range of the recent lookback candles (those before `index`).
    double RecentAvgRange(const MqlRates &rates[],const int index,const int total) const
      {
-      double sum=0.0;
-      int n=0;
-      for(int i=index+1;i<total && n<m_pin_range_lookback;i++,n++)
-         sum+=(rates[i].high-rates[i].low);
-      return (n>0 ? sum/n : 0.0);
+      return CandlePatternDetector::RecentAvgRange(rates,index,total,
+                                                   m_pin_range_lookback);
      }
 
    // Accept a pin only when its rejection wick is long relative to the recent
@@ -272,11 +252,9 @@ private:
    // anywhere, while ignoring small pin shapes sitting inside consolidation.
    bool PinIsSignificant(const MqlRates &rates[],const int index,const int total) const
      {
-      int side=PinWickSide(rates[index]);
-      if(side==0) return false;
-      double avg=RecentAvgRange(rates,index,total);
-      if(avg<=0.0) return false;
-      return DominantWick(rates[index],side)>=m_min_wick_factor*avg;
+      return CandlePatternDetector::PinIsSignificant(rates,index,total,
+              m_pin_range_lookback,m_min_wick_factor,m_min_wick_body,
+              m_min_wick_range,m_max_opposite_range);
      }
 
    bool LivePinIsSignificant(const string symbol,const ENUM_TIMEFRAMES period) const
@@ -309,10 +287,7 @@ private:
    // independent of candle colour. A valid pin always wins over a doji marker.
    bool IsDoji(const MqlRates &bar) const
      {
-      double range=bar.high-bar.low;
-      if(range<=0.0) return false;
-      double body=MathAbs(bar.close-bar.open);
-      return (body/range<=m_max_doji_body_range);
+      return CandlePatternDetector::IsDoji(bar,m_max_doji_body_range);
      }
 
    // A thin one-pixel orange low-to-high line marking an indecision candle.

@@ -4,6 +4,11 @@
 modify, or close trades. Attach it to a dedicated chart; keep `SimpleRiskPanel`
 on a different chart because MT5 supports one EA per chart.
 
+If only local chart markers are needed, use `src/Indicators/CandleMarkers.mq5`
+instead. It has no checklist, alerts, or multi-chart discovery and can run on the
+same chart as `SimpleRiskPanel` because it is a custom indicator, not an EA. It
+shares the scanner's pin/doji geometry and default colors.
+
 ## What it does
 
 - Discovers the exact symbol/timeframe combinations currently open as MT5 chart

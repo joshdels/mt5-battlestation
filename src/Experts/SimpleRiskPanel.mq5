@@ -550,6 +550,15 @@ void SetExpanded(const bool show)
    // the two edit boxes off-canvas when collapsed to guarantee they disappear.
    ObjectSetInteger(0,EDIT_RISK,OBJPROP_XDISTANCE,expanded?182:-1000);
    ObjectSetInteger(0,EDIT_RR,OBJPROP_XDISTANCE,expanded?214:-1000);
+   string plan_objects[]={LINE_E,LINE_S,LINE_T,LABEL_E,LABEL_S,LABEL_T};
+   for(int i=0;i<ArraySize(plan_objects);i++)
+      ObjectSetInteger(0,plan_objects[i],OBJPROP_TIMEFRAMES,
+                       expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
+   // Hidden plan lines must not remain draggable. Restore the normal entry
+   // rule on expand: market entry is locked, pending entry is interactive.
+   ObjectSetInteger(0,LINE_E,OBJPROP_SELECTABLE,expanded && order_mode!=0);
+   ObjectSetInteger(0,LINE_S,OBJPROP_SELECTABLE,expanded);
+   ObjectSetInteger(0,LINE_T,OBJPROP_SELECTABLE,expanded);
    SavePanelState();
   }
 
@@ -694,8 +703,10 @@ void ExecuteOrder()
          success_text=StringFormat("PENDING ORDER PLACED | %s %s %.*f",
               is_buy?"BUY":"SELL",ModeText(),
               VolumeDigits(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP)),lots);
-      MessageBox(success_text,order_mode==0?"TRADE ENTERED":"ORDER PLACED",
-                 MB_OK|MB_ICONINFORMATION);
+      // Use MT5's native successful-operation sound.  Omitting the Windows
+      // information icon prevents its generic information chime playing too.
+      PlaySound("ok.wav");
+      MessageBox(success_text,order_mode==0?"TRADE ENTERED":"ORDER PLACED",MB_OK);
       Disarm();
      }
    else
