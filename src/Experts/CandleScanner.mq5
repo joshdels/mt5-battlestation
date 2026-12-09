@@ -19,7 +19,8 @@ input double InpMaxOppositeWick=0.20;
 input double InpMaxDojiBodyOfRange=0.10;
 input int    InpPinRangeLookback=5;
 input double InpMinWickVsRange=0.65;
-input int    InpHighlightBars=750;
+input int    InpHighlightBars=750;   // Closed candles to mark on the chart
+input int    InpHighlightDays=0;      // >0 overrides bars: trading days to mark
 input int    InpVisibleRows=12;
 input int    InpMaxOpenCharts=60;
 
@@ -33,8 +34,8 @@ int OnInit()
                                   InpMinWickOfRange,InpMaxOppositeWick,
                                   InpMaxDojiBodyOfRange,
                                   InpPinRangeLookback,InpMinWickVsRange,
-                                  InpHighlightBars,InpVisibleRows,
-                                  InpMaxOpenCharts);
+                                  InpHighlightBars,InpHighlightDays,
+                                  InpVisibleRows,InpMaxOpenCharts);
    host.Register(scanner);
    if(!host.Init(_Symbol)) return INIT_FAILED;
    EventSetTimer((int)MathMax(1,InpScanSeconds));

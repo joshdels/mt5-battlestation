@@ -40,8 +40,14 @@ These thresholds are EA inputs and can be adjusted before attaching the EA.
 By default, a doji body may occupy no more than 10% of its full candle range;
 adjust this with `InpMaxDojiBodyOfRange`.
 `InpHighlightBars` controls how many closed candles are reviewed for chart
-markers and now defaults to 750 candles. Markers follow the attached chart's
-symbol and timeframe; the alert checklist continues scanning all enabled
+markers and now defaults to 750 candles. To set the reach in days instead, use
+`InpHighlightDays`: any value above 0 overrides the bar count and converts that
+many days into bars for the attached chart's timeframe (e.g. 30 days on M15 =
+2880 bars, on H4 = 180 bars). Leave it at 0 to keep using `InpHighlightBars`.
+Markers only appear where the terminal has already loaded that much history, so
+scroll the chart left once if older candles are missing. Both inputs exist on the
+`CandleScanner` EA and the `CandleMarkers` indicator. Markers follow the attached
+chart's symbol and timeframe; the alert checklist continues scanning all enabled
 combinations independently.
 
 ## Install

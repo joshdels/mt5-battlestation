@@ -17,10 +17,26 @@ input double InpMaxOppositeWick=0.20;
 input double InpMaxDojiBodyOfRange=0.10;
 input int    InpPinRangeLookback=5;
 input double InpMinWickVsRange=0.65;
-input int    InpHighlightBars=750;
+input int    InpHighlightBars=750;   // How many closed candles to mark
+input int    InpHighlightDays=0;     // >0 overrides bars: trading days to mark
 
 const string PREFIX="CM_";
 datetime last_closed_bar=0;
+
+// How many closed candles to review for markers. When InpHighlightDays is set,
+// convert that span of days into bars for the current timeframe so the reach is
+// expressed in days instead of a per-timeframe bar count; otherwise use the bar
+// count directly. Always keep a sane floor.
+int HighlightBars()
+  {
+   if(InpHighlightDays>0)
+     {
+      int seconds=PeriodSeconds(_Period);
+      if(seconds>0)
+         return MathMax(20,(int)((long)InpHighlightDays*86400/seconds));
+     }
+   return MathMax(20,InpHighlightBars);
+  }
 
 void DrawMarker(const MqlRates &bar,const string tag,const color marker_color,
                 const int width,const long z_order)
@@ -46,7 +62,7 @@ void RefreshMarkers()
    ObjectsDeleteAll(0,PREFIX);
    MqlRates rates[];
    ArraySetAsSeries(rates,true);
-   int bars=MathMax(20,InpHighlightBars);
+   int bars=HighlightBars();
    int copied=CopyRates(_Symbol,_Period,1,bars,rates);
    int lookback=MathMax(2,InpPinRangeLookback);
    double min_body=MathMax(1.0,InpMinWickToBody);

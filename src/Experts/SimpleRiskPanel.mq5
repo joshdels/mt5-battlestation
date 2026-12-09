@@ -7,7 +7,7 @@
 //| Slippage, gaps, commissions, and swaps can change the real loss. |
 //+------------------------------------------------------------------+
 #property copyright "MT5 Battlestation"
-#property version   "1.21"
+#property version   "1.22"
 #property strict
 
 #include <Trade/Trade.mqh>
@@ -65,6 +65,7 @@ bool   is_buy      = true;     // buy plan or sell plan
 int    order_mode  = 0;        // 0=Market, 1=Limit, 2=Stop
 bool   armed       = false;    // first click arms; second click sends
 bool   expanded    = true;     // compact header or full panel
+datetime panel_bar = 0;        // last bar the panel was raised above markers
 bool   picking_sl  = false;    // hover and click a candle to place the stop
 int    hover_shift = -1;
 double risk_value  = 1.0;
@@ -479,9 +480,13 @@ void SavePanelState()
    RiskManagementAgent::SaveNumber("expanded",expanded?1.0:0.0);
   }
 
+// The risk plan is a set of absolute price levels, so it belongs to the symbol,
+// not the timeframe. Keying by symbol only (ChartID is already part of the stored
+// key) means switching the chart's period keeps the entry/stop/target you placed
+// instead of resetting them.
 string PlanField(const string field)
   {
-   return "plan."+_Symbol+"."+IntegerToString((int)_Period)+"."+field;
+   return "plan."+_Symbol+"."+field;
   }
 
 void SavePlanState()
@@ -585,6 +590,17 @@ void Disarm(const string status="Ready")
 
 void RefreshPanel()
   {
+   // Chart indicators (e.g. the pin/doji markers) delete and recreate their
+   // objects on every new bar, which would otherwise stack them above us. When a
+   // new bar appears, rebuild our objects last so the panel stays the opaque top
+   // layer. This runs only at bar boundaries, so it never disturbs typing.
+   datetime cur_bar=iTime(_Symbol,_Period,0);
+   if(cur_bar!=panel_bar)
+     {
+      panel_bar=cur_bar;
+      BuildChartObjects();
+     }
+
    // Market orders execute at the live Ask (buy) or Bid (sell). Keep the
    // displayed entry line honest while still letting Stop/Target be dragged.
    if(order_mode==0)
@@ -721,23 +737,14 @@ void ExecuteOrder()
   }
 
 //+------------------------------------------------------------------+
-//| Standard Expert Advisor events                                   |
+//| Panel construction                                               |
 //+------------------------------------------------------------------+
-int OnInit()
+// Create every foreground control of the panel. MT5 draws foreground objects in
+// creation order and gives no draw-order API, so whatever is created last sits
+// on top. This is called at init and again whenever chart indicators (e.g. the
+// pin/doji markers) redraw on a new bar, so the panel always wins the top layer.
+void CreatePanelControls()
   {
-   trade.SetExpertMagicNumber(InpMagic);
-   trade.SetDeviationInPoints(InpDeviation);
-   trade.SetTypeFillingBySymbol(_Symbol);
-   spread_comp=InpSpreadComp;
-   // Restore preferences saved for this chart window. Changing symbol or
-   // timeframe reinitializes an EA, but ChartID remains the same.
-   risk_value=RiskManagementAgent::LoadNumber("risk",InpRiskPercent);
-   desired_rr=MathMax(0.1,RiskManagementAgent::LoadNumber("rr",InpStartRR));
-   use_percent=(RiskManagementAgent::LoadNumber("percent",1.0)>0.5);
-   is_buy=(RiskManagementAgent::LoadNumber("buy",1.0)>0.5);
-   order_mode=(int)RiskManagementAgent::LoadNumber("order",0.0);
-   expanded=(RiskManagementAgent::LoadNumber("expanded",1.0)>0.5);
-
    // Match MT5's native toolbox/dialog styling and keep the panel above chart
    // drawings. Z-order affects mouse priority; BACK=false keeps it foreground.
    ObjectCreate(0,PFX+"Panel",OBJ_RECTANGLE_LABEL,0,0,0);
@@ -798,18 +805,58 @@ int OnInit()
    MakeButton("Execute","ENTER TRADE",174,252,150,34);
    MakeLabel("Status","Ready",24,294,UI_MUTED,8);
    RenderTradeButtons();
+  }
 
+// Create the three draggable plan lines and their labels at the current plan
+// prices (or sensible defaults before a plan exists). These stay BACK=true so
+// they sit behind the opaque panel while remaining selectable on the open chart.
+void CreatePlanLines()
+  {
    double mid=MidPrice();
-   MakeLine(LINE_E,mid,UI_ENTRY,STYLE_DOT);
+   MakeLine(LINE_E,entry_price >0.0 ? entry_price : mid,       UI_ENTRY, STYLE_DOT);
    ObjectSetInteger(0,LINE_E,OBJPROP_WIDTH,1);
-   MakeLine(LINE_S,mid*0.995,UI_STOP,STYLE_DASH);
-   MakeLine(LINE_T,mid*1.010,UI_TARGET,STYLE_DASH);
+   MakeLine(LINE_S,stop_price  >0.0 ? stop_price  : mid*0.995, UI_STOP,  STYLE_DASH);
+   MakeLine(LINE_T,target_price>0.0 ? target_price: mid*1.010, UI_TARGET,STYLE_DASH);
    MakeLineLabel(LABEL_E,UI_ENTRY);
    MakeLineLabel(LABEL_S,UI_STOP);
    MakeLineLabel(LABEL_T,UI_TARGET);
-   if(!RestorePlanState()) ResetLines();
-   ChartSetInteger(0,CHART_EVENT_MOUSE_MOVE,true);
+  }
+
+// Rebuild the whole feature from scratch, newest-on-top. Deleting first and
+// recreating is what forces the panel back above indicator markers that redrew
+// after us. Globals hold the live prices, so recreated lines keep their levels.
+void BuildChartObjects()
+  {
+   ObjectsDeleteAll(0,PFX);
+   CreatePanelControls();
+   CreatePlanLines();
    SetExpanded(expanded);
+   UpdateLineLabels();
+  }
+
+//+------------------------------------------------------------------+
+//| Standard Expert Advisor events                                   |
+//+------------------------------------------------------------------+
+int OnInit()
+  {
+   trade.SetExpertMagicNumber(InpMagic);
+   trade.SetDeviationInPoints(InpDeviation);
+   trade.SetTypeFillingBySymbol(_Symbol);
+   spread_comp=InpSpreadComp;
+   // Restore preferences saved for this chart window. Changing symbol or
+   // timeframe reinitializes an EA, but ChartID remains the same.
+   risk_value=RiskManagementAgent::LoadNumber("risk",InpRiskPercent);
+   desired_rr=MathMax(0.1,RiskManagementAgent::LoadNumber("rr",InpStartRR));
+   use_percent=(RiskManagementAgent::LoadNumber("percent",1.0)>0.5);
+   is_buy=(RiskManagementAgent::LoadNumber("buy",1.0)>0.5);
+   order_mode=(int)RiskManagementAgent::LoadNumber("order",0.0);
+   expanded=(RiskManagementAgent::LoadNumber("expanded",1.0)>0.5);
+
+   BuildChartObjects();
+   ChartSetInteger(0,CHART_EVENT_MOUSE_MOVE,true);
+   if(!RestorePlanState()) ResetLines();
+   SetExpanded(expanded);
+   panel_bar=iTime(_Symbol,_Period,0);
    RefreshPanel();
    EventSetTimer(1); // update account, spread, and market entry once per second
    return INIT_SUCCEEDED;

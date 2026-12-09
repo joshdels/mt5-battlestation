@@ -48,6 +48,7 @@ private:
    int               m_pin_range_lookback;
    double            m_min_wick_factor;
    int               m_highlight_bars;
+   int               m_highlight_days;
    datetime          m_highlight_last_bar;
    string            m_highlight_symbol;
    ENUM_TIMEFRAMES   m_highlight_period;
@@ -307,6 +308,20 @@ private:
       ObjectSetInteger(0,name,OBJPROP_ZORDER,79);
      }
 
+   // How many closed candles to mark on the attached chart. When a day span is
+   // configured it is converted to bars for the chart's current timeframe, so the
+   // marker reach reads in days instead of a per-timeframe bar count.
+   int HighlightBars() const
+     {
+      if(m_highlight_days>0)
+        {
+         int seconds=PeriodSeconds((ENUM_TIMEFRAMES)_Period);
+         if(seconds>0)
+            return MathMax(20,(int)((long)m_highlight_days*86400/seconds));
+        }
+      return m_highlight_bars;
+     }
+
    void RefreshChartHighlights()
      {
       datetime latest=(datetime)iTime(_Symbol,_Period,1);
@@ -320,7 +335,7 @@ private:
       ObjectsDeleteAll(0,m_prefix+"PATTERN_");
       MqlRates rates[];
       ArraySetAsSeries(rates,true);
-      int copied=CopyRates(_Symbol,_Period,1,m_highlight_bars,rates);
+      int copied=CopyRates(_Symbol,_Period,1,HighlightBars(),rates);
       for(int i=0;i<copied;i++)
         {
          // Mark a pin only when its rejection wick is long vs the recent range.
@@ -505,6 +520,7 @@ public:
                                         const int pin_range_lookback,
                                         const double min_wick_factor,
                                         const int highlight_bars,
+                                        const int highlight_days,
                                         const int page_size,
                                         const int max_open_charts)
      {
@@ -520,6 +536,7 @@ public:
       m_pin_range_lookback=MathMax(2,pin_range_lookback);
       m_min_wick_factor=MathMax(0.1,min_wick_factor);
       m_highlight_bars=MathMax(20,highlight_bars);
+      m_highlight_days=MathMax(0,highlight_days);
       m_page_size=MathMax(4,page_size);
       m_page=0;
       m_collapsed=false;
