@@ -65,6 +65,8 @@ bool   is_buy      = true;     // buy plan or sell plan
 int    order_mode  = 0;        // 0=Market, 1=Limit, 2=Stop
 bool   armed       = false;    // first click arms; second click sends
 bool   expanded    = true;     // compact header or full panel
+bool   use_take_profit = true; // fixed R:R target or uncapped/no-TP order
+bool   saved_chart_foreground = false; // restore the user's chart setting on exit
 datetime panel_bar = 0;        // last bar the panel was raised above markers
 bool   picking_sl  = false;    // hover and click a candle to place the stop
 int    hover_shift = -1;
@@ -212,7 +214,8 @@ void UpdateLineLabels()
   {
    PositionLineLabel(LABEL_E,entry_price,"ENTRY  0R");
    PositionLineLabel(LABEL_S,stop_price,"SL  -1R");
-   PositionLineLabel(LABEL_T,target_price,StringFormat("TP  +%.2fR",CurrentRR()));
+   if(use_take_profit)
+      PositionLineLabel(LABEL_T,target_price,StringFormat("TP  +%.2fR",CurrentRR()));
   }
 
 void MakeDivider(const string id,const int y)
@@ -350,6 +353,7 @@ double OpenPositionRisk(int &without_sl)
 // it stays correct when picking a candle, dragging, or editing the R:R.
 void PutTargetAtRR()
   {
+   if(!use_take_profit) return;
    double rawR=MathAbs(entry_price-raw_stop_price);
    double comp=spread_comp ? SpreadPrice() : 0.0;
    double distance=rawR*desired_rr+comp;
@@ -433,12 +437,12 @@ void ApplyCandleStop(const int shift)
 
 bool GeometryIsValid(string &why)
   {
-   if(entry_price<=0 || stop_price<=0 || target_price<=0)
+   if(entry_price<=0 || stop_price<=0 || (use_take_profit && target_price<=0))
      { why="Prices must be above zero"; return false; }
-   if(is_buy && !(stop_price<entry_price && target_price>entry_price))
-     { why="BUY needs Stop < Entry < Target"; return false; }
-   if(!is_buy && !(target_price<entry_price && entry_price<stop_price))
-     { why="SELL needs Target < Entry < Stop"; return false; }
+   if(is_buy && !(stop_price<entry_price && (!use_take_profit || target_price>entry_price)))
+     { why=use_take_profit ? "BUY needs Stop < Entry < Target" : "BUY needs Stop < Entry"; return false; }
+   if(!is_buy && !((!use_take_profit || target_price<entry_price) && entry_price<stop_price))
+     { why=use_take_profit ? "SELL needs Target < Entry < Stop" : "SELL needs Entry < Stop"; return false; }
 
    double ask=SymbolInfoDouble(_Symbol,SYMBOL_ASK);
    double bid=SymbolInfoDouble(_Symbol,SYMBOL_BID);
@@ -478,6 +482,7 @@ void SavePanelState()
    RiskManagementAgent::SaveNumber("buy",is_buy?1.0:0.0);
    RiskManagementAgent::SaveNumber("order",order_mode);
    RiskManagementAgent::SaveNumber("expanded",expanded?1.0:0.0);
+   RiskManagementAgent::SaveNumber("takeprofit",use_take_profit?1.0:0.0);
   }
 
 // The risk plan is a set of absolute price levels, so it belongs to the symbol,
@@ -491,7 +496,7 @@ string PlanField(const string field)
 
 void SavePlanState()
   {
-   if(entry_price<=0.0 || stop_price<=0.0 || target_price<=0.0) return;
+   if(entry_price<=0.0 || stop_price<=0.0 || (use_take_profit && target_price<=0.0)) return;
    RiskManagementAgent::SaveNumber(PlanField("entry"),entry_price);
    RiskManagementAgent::SaveNumber(PlanField("stop"),stop_price);
    RiskManagementAgent::SaveNumber(PlanField("target"),target_price);
@@ -505,13 +510,14 @@ bool RestorePlanState()
    double saved_entry=RiskManagementAgent::LoadNumber(PlanField("entry"),-1.0);
    double saved_stop=RiskManagementAgent::LoadNumber(PlanField("stop"),-1.0);
    double saved_target=RiskManagementAgent::LoadNumber(PlanField("target"),-1.0);
-   if(saved_entry<=0.0 || saved_stop<=0.0 || saved_target<=0.0) return false;
+   if(saved_entry<=0.0 || saved_stop<=0.0 || (use_take_profit && saved_target<=0.0)) return false;
 
    bool saved_buy=(RiskManagementAgent::LoadNumber(PlanField("buy"),is_buy?1.0:0.0)>0.5);
    int saved_order=(int)RiskManagementAgent::LoadNumber(PlanField("order"),(double)order_mode);
    if(saved_order<0 || saved_order>2) saved_order=0;
-   if((saved_buy && !(saved_stop<saved_entry && saved_target>saved_entry)) ||
-      (!saved_buy && !(saved_target<saved_entry && saved_entry<saved_stop)))
+   if((saved_buy && saved_stop>=saved_entry) || (!saved_buy && saved_stop<=saved_entry))
+      return false;
+   if(use_take_profit && (saved_buy ? saved_target<=saved_entry : saved_target>=saved_entry))
       return false;
 
    is_buy=saved_buy;
@@ -546,7 +552,7 @@ void SetExpanded(const bool show)
    string ids[]={"GroupAcct","GroupAcct_T","Symbol","Exposure",
                  "GroupOrder","GroupOrder_T","Order","PickSL","Reset",
                  "GroupRisk","GroupRisk_T","RiskMode","RRCaption","CalcRisk",
-                 "Metrics","Side","Execute","Status"};
+                 "Metrics","Side","Execute","Status","TakeProfit"};
    for(int i=0;i<ArraySize(ids);i++)
       ObjectSetInteger(0,PFX+ids[i],OBJPROP_TIMEFRAMES,expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
    ObjectSetInteger(0,EDIT_RISK,OBJPROP_TIMEFRAMES,expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
@@ -554,8 +560,11 @@ void SetExpanded(const bool show)
    // OBJ_EDIT does not reliably obey the show/hide timeframe flag, so also move
    // the two edit boxes off-canvas when collapsed to guarantee they disappear.
    ObjectSetInteger(0,EDIT_RISK,OBJPROP_XDISTANCE,expanded?182:-1000);
-   ObjectSetInteger(0,EDIT_RR,OBJPROP_XDISTANCE,expanded?214:-1000);
-   string plan_objects[]={LINE_E,LINE_S,LINE_T,LABEL_E,LABEL_S,LABEL_T};
+   bool show_rr=expanded && use_take_profit;
+   ObjectSetInteger(0,EDIT_RR,OBJPROP_XDISTANCE,show_rr?214:-1000);
+   ObjectSetInteger(0,PFX+"RRCaption",OBJPROP_TIMEFRAMES,show_rr?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
+   ObjectSetInteger(0,PFX+"CalcRisk",OBJPROP_YDISTANCE,use_take_profit?208:185);
+   string plan_objects[]={LINE_E,LINE_S,LABEL_E,LABEL_S};
    for(int i=0;i<ArraySize(plan_objects);i++)
       ObjectSetInteger(0,plan_objects[i],OBJPROP_TIMEFRAMES,
                        expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
@@ -563,7 +572,11 @@ void SetExpanded(const bool show)
    // rule on expand: market entry is locked, pending entry is interactive.
    ObjectSetInteger(0,LINE_E,OBJPROP_SELECTABLE,expanded && order_mode!=0);
    ObjectSetInteger(0,LINE_S,OBJPROP_SELECTABLE,expanded);
-   ObjectSetInteger(0,LINE_T,OBJPROP_SELECTABLE,expanded);
+   ObjectSetInteger(0,LINE_T,OBJPROP_TIMEFRAMES,
+                    expanded && use_take_profit ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS);
+   ObjectSetInteger(0,LABEL_T,OBJPROP_TIMEFRAMES,
+                    expanded && use_take_profit ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS);
+   ObjectSetInteger(0,LINE_T,OBJPROP_SELECTABLE,expanded && use_take_profit);
    SavePanelState();
   }
 
@@ -579,6 +592,13 @@ void RenderTradeButtons()
    SetText("Execute",armed?"CLICK AGAIN TO ENTER":"ENTER TRADE");
    ObjectSetInteger(0,PFX+"Execute",OBJPROP_BGCOLOR,armed?UI_ARMED:UI_FACE);
    ObjectSetInteger(0,PFX+"Execute",OBJPROP_COLOR,armed?clrWhite:UI_TEXT);
+   SetText("TakeProfit",use_take_profit
+           ? StringFormat("TP  1:%.2f",desired_rr)
+           : "NO TP  |  UNCAPPED");
+   ObjectSetInteger(0,PFX+"TakeProfit",OBJPROP_BGCOLOR,
+                    use_take_profit?UI_FACE:UI_ENTRY);
+   ObjectSetInteger(0,PFX+"TakeProfit",OBJPROP_COLOR,
+                    use_take_profit?UI_TEXT:clrWhite);
   }
 
 void Disarm(const string status="Ready")
@@ -632,9 +652,11 @@ void RefreshPanel()
    SetText("Order",ModeText());
    SetText("RiskMode",use_percent?"RISK %":"RISK MONEY");
    SetText("CalcRisk",StringFormat("Calc risk  %.2f %s",RiskMoney(),currency));
-   SetText("Metrics",StringFormat("Lot %.*f   |   -%.2f %s   |   1:%.2f",
+   string target_metric=use_take_profit
+      ? StringFormat("1:%.2f",CurrentRR()) : "UNCAPPED";
+   SetText("Metrics",StringFormat("Lot %.*f   |   -%.2f %s   |   %s",
            VolumeDigits(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP)),lots,
-           estimated_loss,currency,CurrentRR()));
+           estimated_loss,currency,target_metric));
 
    int no_sl=0;
    double open_risk=OpenPositionRisk(no_sl);
@@ -651,6 +673,12 @@ void RefreshPanel()
    else if(armed)        status_color=UI_STOP; // armed state is urgent, never decorative
    else                  SetText("Status","Ready");
    ObjectSetInteger(0,PFX+"Status",OBJPROP_COLOR,status_color);
+   RenderTradeButtons();
+   ObjectSetInteger(0,LINE_T,OBJPROP_TIMEFRAMES,
+                    expanded && use_take_profit ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS);
+   ObjectSetInteger(0,LABEL_T,OBJPROP_TIMEFRAMES,
+                    expanded && use_take_profit ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS);
+   ObjectSetInteger(0,LINE_T,OBJPROP_SELECTABLE,expanded && use_take_profit);
    UpdateLineLabels();
    ChartRedraw();
   }
@@ -690,15 +718,16 @@ void ExecuteOrder()
 
    bool sent=false;
    string note="SimpleRiskPanel";
+   double order_target=use_take_profit ? target_price : 0.0;
    if(order_mode==0)
-      sent=is_buy ? trade.Buy(lots,_Symbol,0.0,stop_price,target_price,note)
-                  : trade.Sell(lots,_Symbol,0.0,stop_price,target_price,note);
+      sent=is_buy ? trade.Buy(lots,_Symbol,0.0,stop_price,order_target,note)
+                  : trade.Sell(lots,_Symbol,0.0,stop_price,order_target,note);
    else if(order_mode==1)
-      sent=is_buy ? trade.BuyLimit(lots,entry_price,_Symbol,stop_price,target_price,ORDER_TIME_GTC,0,note)
-                  : trade.SellLimit(lots,entry_price,_Symbol,stop_price,target_price,ORDER_TIME_GTC,0,note);
+      sent=is_buy ? trade.BuyLimit(lots,entry_price,_Symbol,stop_price,order_target,ORDER_TIME_GTC,0,note)
+                  : trade.SellLimit(lots,entry_price,_Symbol,stop_price,order_target,ORDER_TIME_GTC,0,note);
    else
-      sent=is_buy ? trade.BuyStop(lots,entry_price,_Symbol,stop_price,target_price,ORDER_TIME_GTC,0,note)
-                  : trade.SellStop(lots,entry_price,_Symbol,stop_price,target_price,ORDER_TIME_GTC,0,note);
+      sent=is_buy ? trade.BuyStop(lots,entry_price,_Symbol,stop_price,order_target,ORDER_TIME_GTC,0,note)
+                  : trade.SellStop(lots,entry_price,_Symbol,stop_price,order_target,ORDER_TIME_GTC,0,note);
 
    uint retcode=trade.ResultRetcode();
    bool accepted=sent &&
@@ -786,10 +815,10 @@ void CreatePanelControls()
    MakeLabel("Exposure","",24,88,UI_TEXT,9);
 
    // Left group: order type and stop-loss tools.
-   MakeGroup("GroupOrder","ORDER & STOP",16,110,150,116);
-   MakeButton("Order","MARKET",24,128,134,24);
-   MakeButton("PickSL","PICK SL",24,158,134,24);
-   MakeButton("Reset","RESET",24,188,134,24);
+   MakeGroup("GroupOrder","ORDER",16,110,150,116);
+   MakeButton("Side","BUY",24,128,134,24);
+   MakeButton("Order","MARKET",24,158,134,24);
+   MakeButton("PickSL","PICK SL",24,188,134,24);
 
    // Right group: risk sizing inputs and the calculated money risk.
    MakeGroup("GroupRisk","RISK SETTINGS",174,110,150,116);
@@ -801,9 +830,10 @@ void CreatePanelControls()
 
    // Result line, then the primary Buy/Sell actions and status.
    MakeLabel("Metrics","",24,234,UI_TEXT,9);
-   MakeButton("Side","BUY",16,252,150,34);
-   MakeButton("Execute","ENTER TRADE",174,252,150,34);
-   MakeLabel("Status","Ready",24,294,UI_MUTED,8);
+   MakeButton("TakeProfit","TP BY R:R",16,256,150,25);
+   MakeButton("Reset","RESET",174,256,150,25);
+   MakeLabel("Status","Ready",24,321,UI_MUTED,8);
+   MakeButton("Execute","ENTER TRADE",16,286,308,30);
    RenderTradeButtons();
   }
 
@@ -828,8 +858,10 @@ void CreatePlanLines()
 void BuildChartObjects()
   {
    ObjectsDeleteAll(0,PFX);
-   CreatePanelControls();
    CreatePlanLines();
+   // MT5 foreground objects stack by creation order. Create the opaque panel
+   // last so its background and controls cover every plan/indicator drawing.
+   CreatePanelControls();
    SetExpanded(expanded);
    UpdateLineLabels();
   }
@@ -851,6 +883,13 @@ int OnInit()
    is_buy=(RiskManagementAgent::LoadNumber("buy",1.0)>0.5);
    order_mode=(int)RiskManagementAgent::LoadNumber("order",0.0);
    expanded=(RiskManagementAgent::LoadNumber("expanded",1.0)>0.5);
+   use_take_profit=(RiskManagementAgent::LoadNumber("takeprofit",1.0)>0.5);
+
+   // CHART_FOREGROUND draws candles over graphical objects. Disable it while
+   // this EA is attached so the panel is an absolute opaque top layer, then
+   // restore the user's original preference in OnDeinit().
+   saved_chart_foreground=(bool)ChartGetInteger(0,CHART_FOREGROUND);
+   ChartSetInteger(0,CHART_FOREGROUND,false);
 
    BuildChartObjects();
    ChartSetInteger(0,CHART_EVENT_MOUSE_MOVE,true);
@@ -868,6 +907,7 @@ void OnDeinit(const int reason)
    SavePlanState();
    EventKillTimer();
    ObjectsDeleteAll(0,PFX); // only our SRP_ objects
+   ChartSetInteger(0,CHART_FOREGROUND,saved_chart_foreground);
    ChartRedraw();
   }
 
@@ -913,7 +953,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
       // A hand-dragged stop is placed exactly where the user wants it, so there
       // is no spread buffer to strip: 1R is the full dragged distance.
       if(sparam==LINE_S) raw_stop_price=stop_price;
-      desired_rr=CurrentRR();
+      if(use_take_profit) desired_rr=CurrentRR();
       ObjectSetString(0,EDIT_RR,OBJPROP_TEXT,DoubleToString(desired_rr,2));
       AutoPendingMode(); // Limit vs Stop follows where the entry line now sits
       SavePlanState();
@@ -933,7 +973,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
      }
 
    // Typed R:R moves the target line while preserving entry and stop.
-   if(id==CHARTEVENT_OBJECT_ENDEDIT && sparam==EDIT_RR)
+   if(id==CHARTEVENT_OBJECT_ENDEDIT && sparam==EDIT_RR && use_take_profit)
      {
       double v=StringToDouble(ObjectGetString(0,EDIT_RR,OBJPROP_TEXT));
       if(v>0.0) desired_rr=v;
@@ -966,6 +1006,16 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
       risk_value=use_percent ? InpRiskPercent : InpRiskMoney;
       ObjectSetString(0,EDIT_RISK,OBJPROP_TEXT,DoubleToString(risk_value,2));
       Disarm("Risk mode changed");
+     }
+   else if(sparam==PFX+"TakeProfit")
+     {
+      use_take_profit=!use_take_profit;
+      if(use_take_profit) PutTargetAtRR();
+      SavePanelState();
+      SavePlanState();
+      Disarm(use_take_profit ? "Take Profit enabled - review target"
+                             : "No TP - exit is uncapped/manual");
+      SetExpanded(expanded);
      }
    else if(sparam==PFX+"Reset")
      {

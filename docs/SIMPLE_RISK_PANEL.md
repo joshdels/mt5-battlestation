@@ -17,6 +17,8 @@ used for trade execution.
   `OrderCalcProfit`, then rounds **down** to the broker's lot step.
 - Refuses to force the broker minimum lot when that would exceed the chosen risk.
 - Draws draggable Entry, Stop, and Target lines and shows the live R multiple.
+- The target-mode switch above ENTER TRADE uses the selected R:R Take
+  Profit, or choose **NO TP | UNCAPPED** to send the order without a broker TP.
 - Labels the chart lines as `ENTRY 0R`, `SL -1R`, and live `TP +xR` so the
   reward multiple remains visible while adjusting the plan.
 - Supports Market, Limit, and Stop orders for both Buy and Sell.
@@ -82,6 +84,11 @@ Algo Trading switch must be enabled.
    spread is added as a buffer and Target moves to the selected R:R (with
    `InpSpreadComp` on, 1R is the raw wick and Target also clears one spread).
 6. Drag Target, or type `2` in Target R:R to place it at 2R.
+   Use the TP button beside RESET to switch between that fixed R:R target and an
+   uncapped order with no Take Profit. Switching modes always disarms the order.
+   In uncapped mode the R:R field disappears and target calculations stop. Lot
+   size and estimated loss still use your stop. Switching TP back on restores
+   the R:R field and places the target using the selected ratio.
 7. For a pending order, drag Entry to a broker-valid side of current price:
    - Buy Limit below Ask; Sell Limit above Bid.
    - Buy Stop above Ask; Sell Stop below Bid.
