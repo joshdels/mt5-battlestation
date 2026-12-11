@@ -68,8 +68,9 @@ sense. `SpreadAgent.mqh` is the fully-worked example to copy.
 
 Start at Step 0. Don't skip ahead.
 
-## Additional runnable tool
+## Included tools
 
-- **Candle Scanner EA:** `src/Experts/CandleScanner.mq5` runs independently on
-  a dedicated chart. It scans a saved pair/timeframe checklist on closed candles
-  and produces alerts only; see `docs/CANDLE_SCANNER.md`.
+- **Candle Markers:** `src/Indicators/CandleMarkers.mq5` highlights pin bars and
+  doji candles on the current chart; see `docs/CANDLE_MARKERS.md`.
+- **Simple Risk Panel:** `src/Experts/SimpleRiskPanel.mq5` calculates position
+  size and provides a confirmed order workflow; see `docs/SIMPLE_RISK_PANEL.md`.

@@ -115,7 +115,7 @@ chart template containing the EA and apply that template to your charts.
 
 For chart-only pin and doji drawings alongside this EA, attach the
 `CandleMarkers` custom indicator. MT5 permits indicators and one EA on the same
-chart; do not attach the separate `CandleScanner` EA to that chart.
+chart.
 
 ### Apply the panel template to every open chart
 
