@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MT5 Trade Evaluator</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div><span class="eyebrow">MT5 BATTLESTATION</span><h1>Trade Evaluator</h1></div>
+    <div id="sync" class="sync">Loading MT5 history…</div>
+  </header>
+
+  <main>
+    <section class="filters panel" aria-label="Trade filters">
+      <div class="presets" id="presets">
+        <button data-range="today">Today</button><button data-range="week">This week</button>
+        <button data-range="month" class="active">This month</button><button data-range="30">Last 30 days</button>
+        <button data-range="all">All</button>
+      </div>
+      <label>From <input id="from" type="date"></label>
+      <label>To <input id="to" type="date"></label>
+      <label>Pair <select id="symbol"><option value="">All pairs</option></select></label>
+      <label>Side <select id="side"><option value="">Both</option><option>BUY</option><option>SELL</option></select></label>
+      <button id="refresh" class="primary">Refresh MT5 data</button>
+    </section>
+
+    <div id="error" class="error hidden"></div>
+
+    <section id="cards" class="cards" aria-label="Performance summary"></section>
+
+    <section class="grid two">
+      <article class="panel chart-panel"><div class="section-title"><h2>Account growth</h2><span>Cumulative net P&amp;L</span></div><div id="growth" class="chart"></div></article>
+      <article class="panel chart-panel"><div class="section-title"><h2>Drawdown</h2><span>Balance peak to trough</span></div><div id="drawdown" class="chart"></div></article>
+    </section>
+
+    <section class="grid calendar-grid">
+      <article class="panel"><div class="section-title"><h2>P&amp;L calendar</h2><span id="calendarLabel"></span></div><div id="calendar" class="calendar"></div></article>
+      <article class="panel"><div class="section-title"><h2>Pair performance</h2><span>Click a pair to filter</span></div><div id="pairs" class="pairs"></div></article>
+    </section>
+
+    <section class="panel"><div class="section-title"><h2>Trades</h2><span id="tradeCount"></span></div><div class="table-wrap"><table><thead><tr><th>Closed</th><th>Pair</th><th>Side</th><th>Volume</th><th>Net P&amp;L</th><th>R</th><th>First SL</th><th>Confidence</th></tr></thead><tbody id="ledger"></tbody></table></div></section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

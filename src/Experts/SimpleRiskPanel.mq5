@@ -7,7 +7,7 @@
 //| Slippage, gaps, commissions, and swaps can change the real loss. |
 //+------------------------------------------------------------------+
 #property copyright "MT5 Battlestation"
-#property version   "1.22"
+#property version   "1.24"
 #property strict
 
 #include <Trade/Trade.mqh>
@@ -67,7 +67,9 @@ bool   armed       = false;    // first click arms; second click sends
 bool   expanded    = true;     // compact header or full panel
 bool   use_take_profit = true; // fixed R:R target or uncapped/no-TP order
 bool   saved_chart_foreground = false; // restore the user's chart setting on exit
+bool   saved_trade_history = false; // native history is always above chart objects
 datetime panel_bar = 0;        // last bar the panel was raised above markers
+bool   panel_raise_pending = false; // external object was created above the panel
 bool   picking_sl  = false;    // hover and click a candle to place the stop
 int    hover_shift = -1;
 double risk_value  = 1.0;
@@ -890,9 +892,16 @@ int OnInit()
    // restore the user's original preference in OnDeinit().
    saved_chart_foreground=(bool)ChartGetInteger(0,CHART_FOREGROUND);
    ChartSetInteger(0,CHART_FOREGROUND,false);
+   // MT5 paints its native trade-history arrows and connecting lines above all
+   // graphical objects, including rectangle-label panels. There is no z-order
+   // value that can cover that terminal-owned layer, so hide it while this EA
+   // is attached and restore the user's original setting on removal.
+   saved_trade_history=(bool)ChartGetInteger(0,CHART_SHOW_TRADE_HISTORY);
+   ChartSetInteger(0,CHART_SHOW_TRADE_HISTORY,false);
 
    BuildChartObjects();
    ChartSetInteger(0,CHART_EVENT_MOUSE_MOVE,true);
+   ChartSetInteger(0,CHART_EVENT_OBJECT_CREATE,true);
    if(!RestorePlanState()) ResetLines();
    SetExpanded(expanded);
    panel_bar=iTime(_Symbol,_Period,0);
@@ -908,15 +917,35 @@ void OnDeinit(const int reason)
    EventKillTimer();
    ObjectsDeleteAll(0,PFX); // only our SRP_ objects
    ChartSetInteger(0,CHART_FOREGROUND,saved_chart_foreground);
+   ChartSetInteger(0,CHART_SHOW_TRADE_HISTORY,saved_trade_history);
    ChartRedraw();
   }
 
 void OnTick() { RefreshPanel(); }
-void OnTimer(){ RefreshPanel(); }
+void OnTimer()
+  {
+   if(panel_raise_pending)
+     {
+      panel_raise_pending=false;
+      BuildChartObjects();
+     }
+   RefreshPanel();
+  }
 
 void OnChartEvent(const int id,const long &lparam,const double &dparam,
                   const string &sparam)
   {
+   // Z-order controls mouse priority in MT5, not paint order. Trade-history
+   // arrows and indicator drawings created after this EA can therefore cover
+   // the panel. Queue one deferred rebuild so a whole batch can finish first;
+   // the next timer pass recreates our opaque panel last without deleting any
+   // object that is not owned by the SRP_ prefix.
+   if(id==CHARTEVENT_OBJECT_CREATE && StringFind(sparam,PFX)!=0)
+     {
+      panel_raise_pending=true;
+      return;
+     }
+
    if(id==CHARTEVENT_MOUSE_MOVE && picking_sl)
      {
       int subwindow=0;

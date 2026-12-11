@@ -74,3 +74,7 @@ Start at Step 0. Don't skip ahead.
   doji candles on the current chart; see `docs/CANDLE_MARKERS.md`.
 - **Simple Risk Panel:** `src/Experts/SimpleRiskPanel.mq5` calculates position
   size and provides a confirmed order workflow; see `docs/SIMPLE_RISK_PANEL.md`.
+- **Trade Evaluator:** a read-only MT5 trade recorder/chart reviewer
+  plus a local browser dashboard for P&L calendar, growth, pair performance,
+  filters, R results, and statistics; see `docs/TRADE_EVALUATOR.md` and the
+  design plan in `docs/TRADE_EVALUATOR_PLAN.md`.

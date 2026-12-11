@@ -1,7 +1,8 @@
 # MT5 Battlestation
 
-A small MT5 toolkit with two beginner-friendly tools: chart markers for notable
-candles and a risk panel for planning trades. Start on a demo account.
+A small MT5 toolkit with three beginner-friendly tools: chart markers for notable
+candles, a risk panel for planning trades, and a local trade-performance
+evaluator. Start on a demo account.
 
 ## Candle Markers
 
@@ -40,11 +41,23 @@ The Take Profit can also be switched off for an uncapped trade plan:
 
 See [Simple Risk Panel](docs/SIMPLE_RISK_PANEL.md) for installation and safe use.
 
+## Trade Evaluator
+
+`TradeEvaluator` is a read-only Expert Advisor and local browser dashboard. The
+EA records completed trades, preserves the first known stop, calculates realized
+R, and draws a selected trade's risk, reward, entry, and exit directly on its MT5
+chart. The dashboard adds a daily P&L calendar, date and pair filters, growth,
+drawdown, statistics, pair performance, and a detailed ledger.
+
+See [Trade Evaluator](docs/TRADE_EVALUATOR.md) for installation and use.
+
 ## Install
 
 - Copy `src/Indicators/CandleMarkers.mq5` to
   `MQL5/Indicators/Battlestation/` for candle markers.
 - Copy `src/Experts/SimpleRiskPanel.mq5` to
   `MQL5/Experts/Battlestation/` for the risk calculator.
+- Copy `src/Experts/TradeEvaluator.mq5` and `TradeEvaluator.ex5` to
+  `MQL5/Experts/Battlestation/` for trade review and analytics.
 - Copy `src/Include/Battlestation` to `MQL5/Include/Battlestation`.
 - Compile the `.mq5` files in MetaEditor, then test on a demo account.

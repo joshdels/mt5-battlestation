@@ -39,6 +39,11 @@ used for trade execution.
   figure shows that true (padded-stop) amount. Turn `InpSpreadComp` off to size
   and target on the full padded stop with no spread added to the target.
 - Collapses to a small header with the `-` button and expands downward with `+`.
+- Keeps its opaque panel above trade-history arrows, indicator markers, and
+  other chart objects created later. MT5's native trade-history overlay always
+  paints above graphical objects, so the EA temporarily hides that overlay and
+  restores the chart's previous setting when removed. It never deletes history
+  or modifies drawings outside its owned `SRP_` prefix.
 - Hides and locks the Entry, Stop Loss, and Take Profit drawings while collapsed,
   then restores the same trade plan when expanded.
 - Follows the current chart symbol/timeframe and restores panel preferences when
