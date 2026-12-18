@@ -7,7 +7,7 @@
 //| Slippage, gaps, commissions, and swaps can change the real loss. |
 //+------------------------------------------------------------------+
 #property copyright "MT5 Battlestation"
-#property version   "1.22"
+#property version   "1.24"
 #property strict
 
 #include <Trade/Trade.mqh>
@@ -23,6 +23,7 @@ input int    InpDeviation   = 20;        // Market-order slippage in points
 input int    InpSpreadWarn  = 25;        // Reserved warning threshold (points)
 input int    InpSpreadHigh  = 50;        // Red spread threshold (points)
 input bool   InpSpreadComp  = true;      // SL = wick + live spread; TP compensates it
+input int    InpMaxTradesPerDay = 5;     // Max NEW trades per day (0 = no limit)
 
 //--- One trade object is enough for all market and pending orders.
 CTrade trade;
@@ -37,6 +38,7 @@ const string LABEL_S   = "SRP_StopLabel";
 const string LABEL_T   = "SRP_TargetLabel";
 const string EDIT_RISK = "SRP_RiskEdit";
 const string EDIT_RR   = "SRP_RREdit";
+const string EDIT_MAXTR= "SRP_MaxTradesEdit";
 const string PICK_ARROW= "SRP_CandleArrow";
 
 //--- MT5-native visual language: light workspace, raised controls, system text.
@@ -77,6 +79,15 @@ double stop_price  = 0.0;      // the real protective stop sent to the broker
 double raw_stop_price = 0.0;   // 1R basis: the stop level BEFORE the spread buffer
 double target_price= 0.0;
 bool   spread_comp = true;     // mirrors InpSpreadComp, loaded in OnInit
+// Daily trade guard. The count is read from the ACCOUNT HISTORY (filtered by
+// InpMagic), not stored locally, so one cap is shared across every chart and
+// instrument running this panel. It rolls over naturally at server midnight
+// because the history window starts there. Managing or closing already-open
+// positions is never blocked.
+int      trades_today = 0;      // cached: this panel's new trades opened today
+// Live, saved copy of the daily cap. Seeded from InpMaxTradesPerDay but editable
+// in the panel so the guardrail can be tuned without detaching (0 = no limit).
+int      max_trades_per_day = 0;
 
 //+------------------------------------------------------------------+
 //| Helpers: prices, colors, and object creation                     |
@@ -345,6 +356,65 @@ double OpenPositionRisk(int &without_sl)
   }
 
 //+------------------------------------------------------------------+
+//| Daily trade limit                                                |
+//+------------------------------------------------------------------+
+// Server midnight for "today". Using TimeTradeServer keeps the trading day
+// aligned with the broker's day (and the candles MT5 draws), not the PC clock.
+datetime ServerDayStart()
+  {
+   MqlDateTime dt;
+   TimeToStruct(TimeTradeServer(),dt);
+   dt.hour=0; dt.min=0; dt.sec=0;
+   return StructToTime(dt);
+  }
+
+// Count this panel's NEW trades opened since server midnight, read live from the
+// account history plus the open-orders list. Filtering by InpMagic makes the
+// tally ACCOUNT-WIDE and shared across every chart/instrument running the panel,
+// instead of the old per-chart stored counter. Two sources are summed:
+//   - position-opening deals today (a market fill or a pending that triggered);
+//   - pending orders still waiting that were placed today.
+// A pending is never double-counted: once it fills it leaves the orders list and
+// appears instead as an entry deal. Cancelled pendings leave no trace, so they
+// correctly do not count. Result is cached in trades_today for cheap reads.
+int RecountTradesToday()
+  {
+   datetime from=ServerDayStart();
+   int count=0;
+   if(HistorySelect(from,TimeTradeServer()+1))
+     {
+      int deals=HistoryDealsTotal();
+      for(int i=0;i<deals;i++)
+        {
+         ulong ticket=HistoryDealGetTicket(i);
+         if(ticket==0) continue;
+         if((long)HistoryDealGetInteger(ticket,DEAL_MAGIC)!=(long)InpMagic) continue;
+         if((ENUM_DEAL_ENTRY)HistoryDealGetInteger(ticket,DEAL_ENTRY)!=DEAL_ENTRY_IN) continue;
+         ENUM_DEAL_TYPE dt=(ENUM_DEAL_TYPE)HistoryDealGetInteger(ticket,DEAL_TYPE);
+         if(dt!=DEAL_TYPE_BUY && dt!=DEAL_TYPE_SELL) continue;
+         count++;
+        }
+     }
+   for(int i=OrdersTotal()-1;i>=0;i--)
+     {
+      ulong ticket=OrderGetTicket(i);
+      if(ticket==0) continue;
+      if((long)OrderGetInteger(ORDER_MAGIC)!=(long)InpMagic) continue;
+      if((datetime)OrderGetInteger(ORDER_TIME_SETUP)>=from) count++;
+     }
+   trades_today=count;
+   return count;
+  }
+
+// True when today's new-trade cap is reached. Zero cap disables the guard.
+// Reads the cached count; callers that must be exact (arm/execute) recount first.
+bool TradeLimitReached()
+  {
+   if(max_trades_per_day<=0) return false;
+   return trades_today>=max_trades_per_day;
+  }
+
+//+------------------------------------------------------------------+
 //| Line logic                                                       |
 //+------------------------------------------------------------------+
 // Target = (RR x raw risk) + one live spread. The raw risk is measured to the
@@ -483,6 +553,7 @@ void SavePanelState()
    RiskManagementAgent::SaveNumber("order",order_mode);
    RiskManagementAgent::SaveNumber("expanded",expanded?1.0:0.0);
    RiskManagementAgent::SaveNumber("takeprofit",use_take_profit?1.0:0.0);
+   RiskManagementAgent::SaveNumber("maxtrades",(double)max_trades_per_day);
   }
 
 // The risk plan is a set of absolute price levels, so it belongs to the symbol,
@@ -547,9 +618,9 @@ bool RestorePlanState()
 void SetExpanded(const bool show)
   {
    expanded=show;
-   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,expanded?318:42);
+   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,expanded?340:42);
    SetText("Collapse",expanded?"-":"+");
-   string ids[]={"GroupAcct","GroupAcct_T","Symbol","Exposure",
+   string ids[]={"GroupAcct","GroupAcct_T","Symbol","Exposure","MaxTrCap",
                  "GroupOrder","GroupOrder_T","Order","PickSL","Reset",
                  "GroupRisk","GroupRisk_T","RiskMode","RRCaption","CalcRisk",
                  "Metrics","Side","Execute","Status","TakeProfit"};
@@ -557,13 +628,15 @@ void SetExpanded(const bool show)
       ObjectSetInteger(0,PFX+ids[i],OBJPROP_TIMEFRAMES,expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
    ObjectSetInteger(0,EDIT_RISK,OBJPROP_TIMEFRAMES,expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
    ObjectSetInteger(0,EDIT_RR,OBJPROP_TIMEFRAMES,expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
+   ObjectSetInteger(0,EDIT_MAXTR,OBJPROP_TIMEFRAMES,expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
    // OBJ_EDIT does not reliably obey the show/hide timeframe flag, so also move
-   // the two edit boxes off-canvas when collapsed to guarantee they disappear.
+   // the edit boxes off-canvas when collapsed to guarantee they disappear.
    ObjectSetInteger(0,EDIT_RISK,OBJPROP_XDISTANCE,expanded?182:-1000);
+   ObjectSetInteger(0,EDIT_MAXTR,OBJPROP_XDISTANCE,expanded?268:-1000);
    bool show_rr=expanded && use_take_profit;
    ObjectSetInteger(0,EDIT_RR,OBJPROP_XDISTANCE,show_rr?214:-1000);
    ObjectSetInteger(0,PFX+"RRCaption",OBJPROP_TIMEFRAMES,show_rr?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
-   ObjectSetInteger(0,PFX+"CalcRisk",OBJPROP_YDISTANCE,use_take_profit?208:185);
+   ObjectSetInteger(0,PFX+"CalcRisk",OBJPROP_YDISTANCE,use_take_profit?230:207);
    string plan_objects[]={LINE_E,LINE_S,LABEL_E,LABEL_S};
    for(int i=0;i<ArraySize(plan_objects);i++)
       ObjectSetInteger(0,plan_objects[i],OBJPROP_TIMEFRAMES,
@@ -663,12 +736,16 @@ void RefreshPanel()
    double base=AccountInfoDouble(InpUseBalance ? ACCOUNT_BALANCE : ACCOUNT_EQUITY);
    double open_percent=(base>0.0 ? open_risk/base*100.0 : 0.0);
    string missing=(no_sl>0 ? StringFormat("  |  %d no SL",no_sl) : "");
-   SetText("Exposure",StringFormat("Open SL risk  %.2f %s  |  %.2f%%%s",
-           open_risk,currency,open_percent,missing));
+   string trades_info=(max_trades_per_day>0)
+      ? StringFormat("  |  %d/%d today",trades_today,max_trades_per_day)
+      : StringFormat("  |  %d today",trades_today);
+   SetText("Exposure",StringFormat("Open SL risk  %.2f %s  |  %.2f%%%s%s",
+           open_risk,currency,open_percent,missing,trades_info));
 
    color status_color=UI_MUTED;
    if(picking_sl)        { SetText("Status",is_buy ? "BUY: arrow below candle" : "SELL: arrow above candle"); status_color=UI_TEXT; }
    else if(!valid)       { SetText("Status",why);                        status_color=UI_STOP; }
+   else if(TradeLimitReached()) { SetText("Status",StringFormat("Daily trade limit reached (%d/%d)",trades_today,max_trades_per_day)); status_color=UI_STOP; }
    else if(lots<=0.0)    { SetText("Status","Below minimum lot");        status_color=UI_STOP; }
    else if(armed)        status_color=UI_STOP; // armed state is urgent, never decorative
    else                  SetText("Status","Ready");
@@ -700,6 +777,13 @@ void ExecuteOrder()
      {
       MessageBox(why,"TRADE FAILED",MB_OK|MB_ICONERROR);
       Disarm();
+      return;
+     }
+   RecountTradesToday(); // exact account-wide count at the moment of sending
+   if(TradeLimitReached())
+     {
+      MessageBox(StringFormat("Daily trade limit reached (%d/%d new trades).\n\nThe counter resets at the start of the next trading day. You can still manage or close open trades.",trades_today,max_trades_per_day),"TRADE BLOCKED",MB_OK|MB_ICONWARNING);
+      Disarm(StringFormat("Daily limit %d/%d - blocked",trades_today,max_trades_per_day));
       return;
      }
 
@@ -738,6 +822,9 @@ void ExecuteOrder()
 
    if(accepted)
      {
+      // A new trade exists now (a deal, or a resting pending). Re-read the shared
+      // account-wide count from history so the cap reflects it immediately.
+      RecountTradesToday();
       string success_text;
       if(order_mode==0)
          success_text=StringFormat("TRADE ENTERED | %s %.*f @ %.*f",
@@ -781,7 +868,7 @@ void CreatePanelControls()
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_XDISTANCE,10);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_YDISTANCE,25);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_XSIZE,320);
-   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,318);
+   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,340);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_BGCOLOR,UI_PANEL);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_BORDER_COLOR,UI_BORDER);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_SELECTABLE,false);
@@ -810,30 +897,37 @@ void CreatePanelControls()
 
    // Account exposure and market context first, so existing risk is seen before
    // planning more. One titled group, full width.
-   MakeGroup("GroupAcct","ACCOUNT & MARKET",16,52,308,52);
+   // Account exposure, market context, and the daily trade cap sit together at
+   // the top: see existing risk and today's trade budget before planning more.
+   MakeGroup("GroupAcct","ACCOUNT & MARKET",16,52,308,74);
    MakeLabel("Symbol","",24,70,UI_TEXT,9);
    MakeLabel("Exposure","",24,88,UI_TEXT,9);
+   // Live, saved daily new-trade cap. Editable here (not reattach-only) so the
+   // guardrail can be tuned on the fly; 0 disables it. The count lives in the
+   // Exposure line above, so this field is the limit only.
+   MakeLabel("MaxTrCap","Max new trades / day  (0 = off)",24,108,UI_MUTED,8);
+   MakeEdit(EDIT_MAXTR,IntegerToString(max_trades_per_day),268,104,48,18);
 
    // Left group: order type and stop-loss tools.
-   MakeGroup("GroupOrder","ORDER",16,110,150,116);
-   MakeButton("Side","BUY",24,128,134,24);
-   MakeButton("Order","MARKET",24,158,134,24);
-   MakeButton("PickSL","PICK SL",24,188,134,24);
+   MakeGroup("GroupOrder","ORDER",16,132,150,116);
+   MakeButton("Side","BUY",24,150,134,24);
+   MakeButton("Order","MARKET",24,180,134,24);
+   MakeButton("PickSL","PICK SL",24,210,134,24);
 
    // Right group: risk sizing inputs and the calculated money risk.
-   MakeGroup("GroupRisk","RISK SETTINGS",174,110,150,116);
-   MakeButton("RiskMode","RISK %",182,128,134,22);
-   MakeEdit(EDIT_RISK,DoubleToString(risk_value,2),182,154,134,22);
-   MakeLabel("RRCaption","R:R",182,184,UI_TEXT,8);
-   MakeEdit(EDIT_RR,DoubleToString(desired_rr,2),214,180,102,22);
-   MakeLabel("CalcRisk","",182,208,UI_MUTED,8);
+   MakeGroup("GroupRisk","RISK SETTINGS",174,132,150,116);
+   MakeButton("RiskMode","RISK %",182,150,134,22);
+   MakeEdit(EDIT_RISK,DoubleToString(risk_value,2),182,176,134,22);
+   MakeLabel("RRCaption","R:R",182,206,UI_TEXT,8);
+   MakeEdit(EDIT_RR,DoubleToString(desired_rr,2),214,202,102,22);
+   MakeLabel("CalcRisk","",182,230,UI_MUTED,8);
 
    // Result line, then the primary Buy/Sell actions and status.
-   MakeLabel("Metrics","",24,234,UI_TEXT,9);
-   MakeButton("TakeProfit","TP BY R:R",16,256,150,25);
-   MakeButton("Reset","RESET",174,256,150,25);
-   MakeLabel("Status","Ready",24,321,UI_MUTED,8);
-   MakeButton("Execute","ENTER TRADE",16,286,308,30);
+   MakeLabel("Metrics","",24,256,UI_TEXT,9);
+   MakeButton("TakeProfit","TP BY R:R",16,278,150,25);
+   MakeButton("Reset","RESET",174,278,150,25);
+   MakeLabel("Status","Ready",24,343,UI_MUTED,8);
+   MakeButton("Execute","ENTER TRADE",16,308,308,30);
    RenderTradeButtons();
   }
 
@@ -884,6 +978,9 @@ int OnInit()
    order_mode=(int)RiskManagementAgent::LoadNumber("order",0.0);
    expanded=(RiskManagementAgent::LoadNumber("expanded",1.0)>0.5);
    use_take_profit=(RiskManagementAgent::LoadNumber("takeprofit",1.0)>0.5);
+   max_trades_per_day=(int)RiskManagementAgent::LoadNumber("maxtrades",(double)InpMaxTradesPerDay);
+   if(max_trades_per_day<0) max_trades_per_day=0;
+   RecountTradesToday();
 
    // CHART_FOREGROUND draws candles over graphical objects. Disable it while
    // this EA is attached so the panel is an absolute opaque top layer, then
@@ -912,7 +1009,9 @@ void OnDeinit(const int reason)
   }
 
 void OnTick() { RefreshPanel(); }
-void OnTimer(){ RefreshPanel(); }
+// History read stays on the 1-second timer, out of the per-tick path, so the
+// shared daily count refreshes when another chart/instrument opens a trade.
+void OnTimer(){ RecountTradesToday(); RefreshPanel(); }
 
 void OnChartEvent(const int id,const long &lparam,const double &dparam,
                   const string &sparam)
@@ -983,6 +1082,19 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
       Disarm("R:R changed - target moved");
      }
 
+   // Typed daily trade cap: a non-negative whole number. 0 disables the guard.
+   if(id==CHARTEVENT_OBJECT_ENDEDIT && sparam==EDIT_MAXTR)
+     {
+      int v=(int)StringToInteger(ObjectGetString(0,EDIT_MAXTR,OBJPROP_TEXT));
+      if(v<0) v=0;
+      max_trades_per_day=v;
+      ObjectSetString(0,EDIT_MAXTR,OBJPROP_TEXT,IntegerToString(max_trades_per_day));
+      SavePanelState();
+      Disarm(max_trades_per_day>0
+             ? StringFormat("Daily cap set to %d new trades",max_trades_per_day)
+             : "Daily trade cap disabled");
+     }
+
    if(id!=CHARTEVENT_OBJECT_CLICK) { RefreshPanel(); return; }
 
    if(sparam==PFX+"Collapse") SetExpanded(!expanded);
@@ -1042,7 +1154,13 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
         {
          string why="";
          double lots=CalculateLots(entry_price,stop_price);
-         if(!GeometryIsValid(why))
+         RecountTradesToday(); // exact account-wide count before arming
+         if(TradeLimitReached())
+           {
+            MessageBox(StringFormat("Daily trade limit reached (%d/%d new trades).\n\nThe counter resets at the start of the next trading day. You can still manage or close open trades.",trades_today,max_trades_per_day),"CANNOT ARM ORDER",MB_OK|MB_ICONWARNING);
+            Disarm(StringFormat("Daily limit %d/%d - blocked",trades_today,max_trades_per_day));
+           }
+         else if(!GeometryIsValid(why))
            {
             MessageBox(why,"CANNOT ARM ORDER",MB_OK|MB_ICONERROR);
             Disarm(why);

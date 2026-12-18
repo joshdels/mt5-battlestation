@@ -28,6 +28,12 @@ used for trade execution.
 - Shows candle time remaining for the current chart timeframe.
 - Shows total planned SL risk across open positions in money and as a percentage
   of balance/equity, and counts positions that have no SL.
+- Enforces a **daily new-trade limit** (`InpMaxTradesPerDay`, default 5). Once the
+  cap is reached the panel refuses to arm or send any new market or pending order
+  — from both the auto-sized and manually dragged workflows — while still letting
+  you manage or close positions already open. The `X/Y today` count is shown on
+  the ACCOUNT & MARKET row, and the counter resets at the start of each server
+  trading day. Set `InpMaxTradesPerDay` to `0` to disable the limit.
 - Lets you hover and select a candle to place SL beyond its low/high plus the
   current spread; TP then moves automatically to the selected R:R.
 - With `InpSpreadComp` on (default), the spread is treated as a cost, not reward:
@@ -169,6 +175,9 @@ Read `SimpleRiskPanel.mq5` in this order:
   remains the final authority on minimum stop distance, filling, and trading hours.
 - Each chart/symbol/timeframe keeps its own saved price plan. Unsafe stale plans
   reset instead of being restored.
+- The daily trade limit counts only orders this panel sends, per chart window; it
+  does not count trades placed by hand in MT5 or by other EAs, and the day rolls
+  over on the broker/server clock, not your PC clock.
 
 Those limits keep version 1 readable. Add features only after the demo workflow
 is comfortable and the current file makes sense.

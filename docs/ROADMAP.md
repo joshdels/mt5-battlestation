@@ -74,3 +74,6 @@ Start at Step 0. Don't skip ahead.
   doji candles on the current chart; see `docs/CANDLE_MARKERS.md`.
 - **Simple Risk Panel:** `src/Experts/SimpleRiskPanel.mq5` calculates position
   size and provides a confirmed order workflow; see `docs/SIMPLE_RISK_PANEL.md`.
+- **Session Markers:** `src/Indicators/SessionMarkers.mq5` draws vertical lines
+  for trading sessions, day/week splits, and clickable economic-calendar news;
+  see `docs/SESSION_MARKERS.md`.

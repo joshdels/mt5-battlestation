@@ -16,6 +16,22 @@ the repository binary matches the successful build.
 - Run `git diff --check` and report unrelated pre-existing work separately.
 - Never delete or overwrite unrelated terminal files.
 
+## Automated build script
+
+`scripts/build-ea.sh` wraps the whole verified recipe below into one command. It
+finds the compiler and live data folder, syncs `src/`, **stops a running terminal
+(then relaunches it)**, compiles, decodes the UTF-16 log, requires
+`0 errors, 0 warnings`, and copies the fresh `.ex5` back into the repo.
+
+```
+scripts/build-ea.sh Experts/SimpleRiskPanel.mq5
+scripts/build-ea.sh Indicators/SessionMarkers.mq5
+```
+
+Stopping the terminal is mandatory: see the gotcha under step 3. The script skips
+the copy and exits non-zero if the log is not clean, so a stale `.ex5` is never
+published.
+
 ## Command-line build recipe (verified)
 
 MetaEditor can compile headlessly, which avoids depending on a human having the
@@ -29,6 +45,14 @@ GUI open. The reliable sequence on this machine:
    resolves from `MQL5\Include`, so copy both:
    - `src\Experts\*.mq5`  -> `MQL5\Experts\Battlestation\`
    - `src\Include\Battlestation\*` -> `MQL5\Include\Battlestation\`
+   **GOTCHA (error 119):** metaeditor64 cannot write the `.ex5` while
+   `terminal64.exe` is running - the terminal locks the output and the compile
+   ends in `(0,0) : error 119: EX5 write error` with `Result: 1 errors, 0
+   warnings`, even though code generation reached 100%. It fails the same way
+   when writing to an unrelated folder, so it is a running-terminal condition,
+   not a per-file lock. Close the terminal before compiling, then relaunch it;
+   `scripts/build-ea.sh` does this automatically.
+
 3. Invoke the compiler **from inside the MetaTrader install directory** (a bare
    invocation from elsewhere has been observed to return 0 and silently do
    nothing). Point `/inc` at the `MQL5` root and give `/log` an explicit path:

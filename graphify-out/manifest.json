@@ -1,0 +1,74 @@
+{
+  ".agents/build-verification-agent.md": {
+    "mtime": 1796568710.9276206,
+    "seen": 1797569177.8411028,
+    "ast_hash": "061938cbaa4858f607b8e3b89f4e5cca",
+    "semantic_hash": "061938cbaa4858f607b8e3b89f4e5cca"
+  },
+  ".agents/candle-scanner-agent.md": {
+    "mtime": 1796568753.0961576,
+    "seen": 1797569177.841111,
+    "ast_hash": "eb711f8409a6a820a4f1062c0a90d6b7",
+    "semantic_hash": "eb711f8409a6a820a4f1062c0a90d6b7"
+  },
+  ".agents/mt5-ui-agent.md": {
+    "mtime": 1796568731.1576898,
+    "seen": 1797569177.841115,
+    "ast_hash": "91282d5690e5e1e80b2b2a64c9a49af3",
+    "semantic_hash": "91282d5690e5e1e80b2b2a64c9a49af3"
+  },
+  ".agents/trading-safety-agent.md": {
+    "mtime": 1796568722.461936,
+    "seen": 1797569177.8411176,
+    "ast_hash": "7386d7a486dd34412e77e26d34c982b2",
+    "semantic_hash": "7386d7a486dd34412e77e26d34c982b2"
+  },
+  "AGENTS.md": {
+    "mtime": 1796568762.5711272,
+    "seen": 1797569177.8411198,
+    "ast_hash": "db968fa3c81f8366be2db3c3f23388a9",
+    "semantic_hash": "db968fa3c81f8366be2db3c3f23388a9"
+  },
+  "README.md": {
+    "mtime": 1797568503.274944,
+    "seen": 1797569177.8411214,
+    "ast_hash": "a3aa0e325bcfedafa048ed81a84bb356",
+    "semantic_hash": "a3aa0e325bcfedafa048ed81a84bb356"
+  },
+  "docs/CANDLE_MARKERS.md": {
+    "mtime": 1797568503.27595,
+    "seen": 1797569177.8411236,
+    "ast_hash": "4456628d566d4ef82b2f3d7f2b4fdebd",
+    "semantic_hash": "4456628d566d4ef82b2f3d7f2b4fdebd"
+  },
+  "docs/SIMPLE_RISK_PANEL.md": {
+    "mtime": 1797568729.2412431,
+    "seen": 1797569177.8411255,
+    "ast_hash": "6b043861bd6ff8abd5935be6d533cdda",
+    "semantic_hash": "6b043861bd6ff8abd5935be6d533cdda"
+  },
+  "docs/images/candle-markers-usdjpy.png": {
+    "mtime": 1797568503.2819457,
+    "seen": 1797569177.841127,
+    "ast_hash": "b6eb6c95f0779d02c6327a75b5079d42",
+    "semantic_hash": "b6eb6c95f0779d02c6327a75b5079d42"
+  },
+  "docs/images/candle-markers-xauusd.png": {
+    "mtime": 1797568503.2839475,
+    "seen": 1797569177.8411286,
+    "ast_hash": "021df542cc854ea7a8c48caeeaad22ce",
+    "semantic_hash": "021df542cc854ea7a8c48caeeaad22ce"
+  },
+  "docs/images/risk-panel-fixed-target.png": {
+    "mtime": 1797568503.2859485,
+    "seen": 1797569177.8411303,
+    "ast_hash": "f34dd7e8cf336459bec4a434bd6dcc51",
+    "semantic_hash": "f34dd7e8cf336459bec4a434bd6dcc51"
+  },
+  "docs/images/risk-panel-uncapped.png": {
+    "mtime": 1797568503.294947,
+    "seen": 1797569177.8411324,
+    "ast_hash": "f0582de47ebca8f404609c4060d82209",
+    "semantic_hash": "f0582de47ebca8f404609c4060d82209"
+  }
+}
