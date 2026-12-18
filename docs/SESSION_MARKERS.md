@@ -7,6 +7,29 @@ trades and has no on-chart panel — everything is set in the MT5 indicator
 
 It only draws lines whose name starts with `SM_`, and on removal it deletes
 only those. Your own drawings, positions, and chart settings are left alone.
+Its labels and news arrows draw behind foreground panels such as the Simple Risk
+Panel, while remaining visible on the open chart.
+
+## Examples by timeframe
+
+**M30:** violet-red Asia, blue London, and orange-red US session lines appear
+alongside day/week separators. The orange arrows mark matching calendar news.
+
+![Session Markers on an XAUUSD M30 demo chart](images/session-markers-m30.png)
+
+**H4:** individual session-open lines are hidden to avoid crowding. Day and week
+separators remain, and news arrows can still appear.
+
+![Session Markers on an XAUUSD H4 demo chart](images/session-markers-h4.png)
+
+**Daily:** week and month separators replace day lines. Session-open lines and
+news arrows are hidden at this scale.
+
+![Session Markers on an XAUUSD Daily demo chart](images/session-markers-d1.png)
+
+These demo charts also contain other drawings and indicators. Session Markers
+owns the session/split lines and calendar news arrows, not the moving averages,
+shaded price areas, or trade levels visible in the screenshots.
 
 ## What it draws
 
@@ -34,7 +57,7 @@ only those. Your own drawings, positions, and chart settings are left alone.
   `InpNewsDaysBack` and `InpNewsDaysAhead` (e.g. 7 for a week of upcoming
   events), the floor with `InpNewsMinImportance`, and the arrow size with
   `InpNewsArrowSize`. Upcoming events (past the last candle) ride the current
-  price.
+  price. News arrows appear on intraday charts only; Daily and higher hide them.
 
 By default news currencies are taken from the chart symbol (e.g. EURUSD → EUR
 and USD). Override with `InpNewsCurrencies`, a comma list such as `USD,JPY`.
@@ -55,6 +78,11 @@ Experts log and simply draws no news lines; sessions and splits still work.
    `MQL5/Indicators/Battlestation/SessionMarkers.mq5`.
 2. Compile it in MetaEditor and require `0 errors, 0 warnings`.
 3. Attach **Session Markers** from Navigator > Indicators to a chart.
+
+If **SimpleRiskPanel** is on the chart, its **Chart Tools > SESSIONS** switch can
+attach or remove Session Markers. Reattaching through that switch uses the
+indicator's default inputs, including the server GMT offset. Set custom values
+in MT5's indicator properties if needed.
 
 The indicator refreshes on each new candle and every few minutes, so upcoming
 sessions and news stay current. It uses the chart's own symbol.

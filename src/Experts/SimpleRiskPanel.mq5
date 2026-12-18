@@ -7,7 +7,7 @@
 //| Slippage, gaps, commissions, and swaps can change the real loss. |
 //+------------------------------------------------------------------+
 #property copyright "MT5 Battlestation"
-#property version   "1.24"
+#property version   "1.31"
 #property strict
 
 #include <Trade/Trade.mqh>
@@ -23,7 +23,7 @@ input int    InpDeviation   = 20;        // Market-order slippage in points
 input int    InpSpreadWarn  = 25;        // Reserved warning threshold (points)
 input int    InpSpreadHigh  = 50;        // Red spread threshold (points)
 input bool   InpSpreadComp  = true;      // SL = wick + live spread; TP compensates it
-input int    InpMaxTradesPerDay = 5;     // Max NEW trades per day (0 = no limit)
+input int    InpMaxTradesPerDay = 2;     // Max NEW trades per day (0 = no limit)
 
 //--- One trade object is enough for all market and pending orders.
 CTrade trade;
@@ -40,6 +40,10 @@ const string EDIT_RISK = "SRP_RiskEdit";
 const string EDIT_RR   = "SRP_RREdit";
 const string EDIT_MAXTR= "SRP_MaxTradesEdit";
 const string PICK_ARROW= "SRP_CandleArrow";
+const string CANDLE_NAME="Candle Markers";
+const string SESSION_NAME="Session Markers";
+int candle_handle=INVALID_HANDLE;
+int session_handle=INVALID_HANDLE;
 
 //--- MT5-native visual language: light workspace, raised controls, system text.
 const color UI_FACE    = C'240,240,240';
@@ -54,6 +58,8 @@ const color UI_TARGET  = C'30,144,255';
 const color UI_GROUP   = C'236,236,236';   // group-box fill
 const color UI_GROUPB  = C'150,150,150';   // group-box border
 const color UI_CAPTION = C'10,36,106';     // title-bar band (classic blue)
+const color UI_DOCK    = C'68,80,100';     // quiet slate for chart tools
+const color UI_ON_BG   = C'222,235,248';  // active chart tool, light blue
 const color UI_BUY     = C'30,120,220';    // Buy button (blue)
 const color UI_SELL    = C'205,45,55';     // Sell button (red)
 const color UI_ARMED   = C'255,140,0';     // armed/confirm state (orange)
@@ -69,6 +75,8 @@ bool   armed       = false;    // first click arms; second click sends
 bool   expanded    = true;     // compact header or full panel
 bool   use_take_profit = true; // fixed R:R target or uncapped/no-TP order
 bool   saved_chart_foreground = false; // restore the user's chart setting on exit
+bool   dock_expanded = true;   // chart tools dock can collapse independently
+int    dock_chart_width = -1;  // reposition dock only when chart width changes
 datetime panel_bar = 0;        // last bar the panel was raised above markers
 bool   picking_sl  = false;    // hover and click a candle to place the stop
 int    hover_shift = -1;
@@ -155,6 +163,22 @@ void MakeButton(const string id,const string text,const int x,const int y,
    ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
    ObjectSetInteger(0,name,OBJPROP_BACK,false);
    ObjectSetInteger(0,name,OBJPROP_ZORDER,UI_Z_ITEM);
+  }
+
+// Tiny native chart square used as an icon beside a tool's text state.
+void MakeStatusMark(const string id)
+  {
+   string name=PFX+id;
+   ObjectCreate(0,name,OBJ_RECTANGLE_LABEL,0,0,0);
+   ObjectSetInteger(0,name,OBJPROP_CORNER,CORNER_LEFT_UPPER);
+   ObjectSetInteger(0,name,OBJPROP_XSIZE,7);
+   ObjectSetInteger(0,name,OBJPROP_YSIZE,7);
+   ObjectSetInteger(0,name,OBJPROP_BGCOLOR,UI_MUTED);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,UI_MUTED);
+   ObjectSetInteger(0,name,OBJPROP_SELECTABLE,false);
+   ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
+   ObjectSetInteger(0,name,OBJPROP_BACK,false);
+   ObjectSetInteger(0,name,OBJPROP_ZORDER,UI_Z_GROUP);
   }
 
 // Editable text fields let you type risk and desired R:R.
@@ -544,6 +568,55 @@ void AutoPendingMode()
 void SetText(const string id,const string text)
   { ObjectSetString(0,PFX+id,OBJPROP_TEXT,text); }
 
+bool IndicatorAttached(const string short_name)
+  {
+   for(int i=0;i<ChartIndicatorsTotal(0,0);i++)
+      if(ChartIndicatorName(0,0,i)==short_name) return true;
+   return false;
+  }
+
+void ToggleIndicator(const string short_name,const string path,int &handle)
+  {
+   if(IndicatorAttached(short_name))
+     {
+      if(!ChartIndicatorDelete(0,0,short_name))
+         PrintFormat("Risk panel: could not remove %s (error %d)",short_name,GetLastError());
+      if(handle!=INVALID_HANDLE) { IndicatorRelease(handle); handle=INVALID_HANDLE; }
+      return;
+     }
+   handle=iCustom(_Symbol,_Period,path);
+   if(handle==INVALID_HANDLE)
+     {
+      PrintFormat("Risk panel: could not load %s (error %d)",path,GetLastError());
+      return;
+     }
+   if(!ChartIndicatorAdd(0,0,handle))
+     {
+      PrintFormat("Risk panel: could not attach %s (error %d)",path,GetLastError());
+      IndicatorRelease(handle);
+      handle=INVALID_HANDLE;
+     }
+  }
+
+void RefreshIndicatorButtons()
+  {
+   bool active[]={IndicatorAttached(CANDLE_NAME),IndicatorAttached(SESSION_NAME),
+                  (bool)ChartGetInteger(0,CHART_SHOW_TRADE_HISTORY)};
+   string buttons[]={"CandleToggle","SessionToggle","HistoryToggle"};
+   string marks[]={"CandleMark","SessionMark","HistoryMark"};
+   string titles[]={"CANDLES","SESSIONS","HISTORY"};
+   for(int i=0;i<ArraySize(buttons);i++)
+     {
+      SetText(buttons[i],titles[i]+(active[i]?"  ON":"  OFF"));
+      ObjectSetInteger(0,PFX+buttons[i],OBJPROP_BGCOLOR,
+                       active[i]?UI_ON_BG:UI_FACE);
+      ObjectSetInteger(0,PFX+marks[i],OBJPROP_BGCOLOR,
+                       active[i]?UI_BUY:UI_MUTED);
+      ObjectSetInteger(0,PFX+marks[i],OBJPROP_COLOR,
+                       active[i]?UI_BUY:UI_MUTED);
+     }
+  }
+
 void SavePanelState()
   {
    RiskManagementAgent::SaveNumber("risk",risk_value);
@@ -552,6 +625,7 @@ void SavePanelState()
    RiskManagementAgent::SaveNumber("buy",is_buy?1.0:0.0);
    RiskManagementAgent::SaveNumber("order",order_mode);
    RiskManagementAgent::SaveNumber("expanded",expanded?1.0:0.0);
+   RiskManagementAgent::SaveNumber("dockexpanded",dock_expanded?1.0:0.0);
    RiskManagementAgent::SaveNumber("takeprofit",use_take_profit?1.0:0.0);
    RiskManagementAgent::SaveNumber("maxtrades",(double)max_trades_per_day);
   }
@@ -618,9 +692,22 @@ bool RestorePlanState()
 void SetExpanded(const bool show)
   {
    expanded=show;
-   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,expanded?340:42);
-   SetText("Collapse",expanded?"-":"+");
-   string ids[]={"GroupAcct","GroupAcct_T","Symbol","Exposure","MaxTrCap",
+   // Collapse to a single tab with breathing room from the left chart edge.
+   ObjectSetInteger(0,PFX+"Panel",OBJPROP_XDISTANCE,expanded?10:8);
+   ObjectSetInteger(0,PFX+"Panel",OBJPROP_XSIZE,expanded?320:40);
+   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,expanded?340:22);
+   ObjectSetInteger(0,PFX+"Panel",OBJPROP_BGCOLOR,expanded?UI_PANEL:UI_CAPTION);
+   ObjectSetInteger(0,PFX+"Caption",OBJPROP_TIMEFRAMES,
+                    expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
+   ObjectSetInteger(0,PFX+"Title",OBJPROP_TIMEFRAMES,
+                    expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
+   ObjectSetInteger(0,PFX+"MinimizeHit",OBJPROP_XDISTANCE,expanded?300:10);
+   ObjectSetInteger(0,PFX+"MinimizeHit",OBJPROP_XSIZE,expanded?24:36);
+   ObjectSetInteger(0,PFX+"MinimizeHit",OBJPROP_TIMEFRAMES,OBJ_ALL_PERIODS);
+   ObjectSetInteger(0,PFX+"MinimizeLabel",OBJPROP_XDISTANCE,expanded?303:15);
+   ObjectSetInteger(0,PFX+"MinimizeLabel",OBJPROP_TIMEFRAMES,OBJ_ALL_PERIODS);
+   SetText("MinimizeLabel",expanded?"[-]":"R +");
+   string ids[]={"GroupAcct","GroupAcct_T","Symbol","Exposure","TradesToday","MaxTrCap",
                  "GroupOrder","GroupOrder_T","Order","PickSL","Reset",
                  "GroupRisk","GroupRisk_T","RiskMode","RRCaption","CalcRisk",
                  "Metrics","Side","Execute","Status","TakeProfit"};
@@ -650,6 +737,7 @@ void SetExpanded(const bool show)
    ObjectSetInteger(0,LABEL_T,OBJPROP_TIMEFRAMES,
                     expanded && use_take_profit ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS);
    ObjectSetInteger(0,LINE_T,OBJPROP_SELECTABLE,expanded && use_take_profit);
+   PositionDock(true);
    SavePanelState();
   }
 
@@ -667,7 +755,7 @@ void RenderTradeButtons()
    ObjectSetInteger(0,PFX+"Execute",OBJPROP_COLOR,armed?clrWhite:UI_TEXT);
    SetText("TakeProfit",use_take_profit
            ? StringFormat("TP  1:%.2f",desired_rr)
-           : "NO TP  |  UNCAPPED");
+           : "NO TP");
    ObjectSetInteger(0,PFX+"TakeProfit",OBJPROP_BGCOLOR,
                     use_take_profit?UI_FACE:UI_ENTRY);
    ObjectSetInteger(0,PFX+"TakeProfit",OBJPROP_COLOR,
@@ -688,6 +776,7 @@ void RefreshPanel()
    // new bar appears, rebuild our objects last so the panel stays the opaque top
    // layer. This runs only at bar boundaries, so it never disturbs typing.
    datetime cur_bar=iTime(_Symbol,_Period,0);
+   PositionDock();
    if(cur_bar!=panel_bar)
      {
       panel_bar=cur_bar;
@@ -724,10 +813,10 @@ void RefreshPanel()
    ObjectSetInteger(0,PFX+"Symbol",OBJPROP_COLOR,spread_color);
    SetText("Order",ModeText());
    SetText("RiskMode",use_percent?"RISK %":"RISK MONEY");
-   SetText("CalcRisk",StringFormat("Calc risk  %.2f %s",RiskMoney(),currency));
+   SetText("CalcRisk",StringFormat("Budget  %.2f %s",RiskMoney(),currency));
    string target_metric=use_take_profit
-      ? StringFormat("1:%.2f",CurrentRR()) : "UNCAPPED";
-   SetText("Metrics",StringFormat("Lot %.*f   |   -%.2f %s   |   %s",
+      ? StringFormat("TP 1:%.2f",CurrentRR()) : "NO TP";
+   SetText("Metrics",StringFormat("%.*f lot  |  SL %.2f %s  |  %s",
            VolumeDigits(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP)),lots,
            estimated_loss,currency,target_metric));
 
@@ -736,21 +825,22 @@ void RefreshPanel()
    double base=AccountInfoDouble(InpUseBalance ? ACCOUNT_BALANCE : ACCOUNT_EQUITY);
    double open_percent=(base>0.0 ? open_risk/base*100.0 : 0.0);
    string missing=(no_sl>0 ? StringFormat("  |  %d no SL",no_sl) : "");
-   string trades_info=(max_trades_per_day>0)
-      ? StringFormat("  |  %d/%d today",trades_today,max_trades_per_day)
-      : StringFormat("  |  %d today",trades_today);
-   SetText("Exposure",StringFormat("Open SL risk  %.2f %s  |  %.2f%%%s%s",
-           open_risk,currency,open_percent,missing,trades_info));
+   SetText("Exposure",StringFormat("Open risk  %.2f %s (%.2f%%)%s",
+           open_risk,currency,open_percent,missing));
+   SetText("TradesToday",max_trades_per_day>0
+           ? StringFormat("Trades today  %d / %d",trades_today,max_trades_per_day)
+           : StringFormat("Trades today  %d",trades_today));
 
    color status_color=UI_MUTED;
    if(picking_sl)        { SetText("Status",is_buy ? "BUY: arrow below candle" : "SELL: arrow above candle"); status_color=UI_TEXT; }
    else if(!valid)       { SetText("Status",why);                        status_color=UI_STOP; }
-   else if(TradeLimitReached()) { SetText("Status",StringFormat("Daily trade limit reached (%d/%d)",trades_today,max_trades_per_day)); status_color=UI_STOP; }
+   else if(TradeLimitReached()) { SetText("Status",StringFormat("Daily limit reached (%d/%d)",trades_today,max_trades_per_day)); status_color=UI_STOP; }
    else if(lots<=0.0)    { SetText("Status","Below minimum lot");        status_color=UI_STOP; }
    else if(armed)        status_color=UI_STOP; // armed state is urgent, never decorative
    else                  SetText("Status","Ready");
    ObjectSetInteger(0,PFX+"Status",OBJPROP_COLOR,status_color);
    RenderTradeButtons();
+   RefreshIndicatorButtons();
    ObjectSetInteger(0,LINE_T,OBJPROP_TIMEFRAMES,
                     expanded && use_take_profit ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS);
    ObjectSetInteger(0,LABEL_T,OBJPROP_TIMEFRAMES,
@@ -877,8 +967,7 @@ void CreatePanelControls()
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_ZORDER,UI_Z_PANEL);
 
    // Title bar: a classic blue caption band with white title and a collapse box.
-   // Caption, Title, and Collapse stay visible when collapsed (not in the
-   // SetExpanded toggle list), so the header always reads.
+   // SetExpanded reduces it to a small edge tab when collapsed.
    ObjectCreate(0,PFX+"Caption",OBJ_RECTANGLE_LABEL,0,0,0);
    ObjectSetInteger(0,PFX+"Caption",OBJPROP_CORNER,CORNER_LEFT_UPPER);
    ObjectSetInteger(0,PFX+"Caption",OBJPROP_XDISTANCE,10);
@@ -893,29 +982,27 @@ void CreatePanelControls()
    ObjectSetInteger(0,PFX+"Caption",OBJPROP_BACK,false);
    ObjectSetInteger(0,PFX+"Caption",OBJPROP_ZORDER,UI_Z_GROUP);
    MakeLabel("Title","RISK MANAGER",20,30,clrWhite,9);
-   MakeButton("Collapse","-",302,27,20,18);
 
    // Account exposure and market context first, so existing risk is seen before
    // planning more. One titled group, full width.
    // Account exposure, market context, and the daily trade cap sit together at
    // the top: see existing risk and today's trade budget before planning more.
-   MakeGroup("GroupAcct","ACCOUNT & MARKET",16,52,308,74);
+   MakeGroup("GroupAcct","MARKET / ACCOUNT",16,52,308,74);
    MakeLabel("Symbol","",24,70,UI_TEXT,9);
    MakeLabel("Exposure","",24,88,UI_TEXT,9);
-   // Live, saved daily new-trade cap. Editable here (not reattach-only) so the
-   // guardrail can be tuned on the fly; 0 disables it. The count lives in the
-   // Exposure line above, so this field is the limit only.
-   MakeLabel("MaxTrCap","Max new trades / day  (0 = off)",24,108,UI_MUTED,8);
+   // Keep the day's count separate from open risk; 0 disables the editable cap.
+   MakeLabel("TradesToday","",24,108,UI_TEXT,8);
+   MakeLabel("MaxTrCap","Limit",228,108,UI_MUTED,8);
    MakeEdit(EDIT_MAXTR,IntegerToString(max_trades_per_day),268,104,48,18);
 
    // Left group: order type and stop-loss tools.
-   MakeGroup("GroupOrder","ORDER",16,132,150,116);
+   MakeGroup("GroupOrder","TRADE",16,132,150,116);
    MakeButton("Side","BUY",24,150,134,24);
    MakeButton("Order","MARKET",24,180,134,24);
    MakeButton("PickSL","PICK SL",24,210,134,24);
 
    // Right group: risk sizing inputs and the calculated money risk.
-   MakeGroup("GroupRisk","RISK SETTINGS",174,132,150,116);
+   MakeGroup("GroupRisk","RISK / REWARD",174,132,150,116);
    MakeButton("RiskMode","RISK %",182,150,134,22);
    MakeEdit(EDIT_RISK,DoubleToString(risk_value,2),182,176,134,22);
    MakeLabel("RRCaption","R:R",182,206,UI_TEXT,8);
@@ -929,6 +1016,86 @@ void CreatePanelControls()
    MakeLabel("Status","Ready",24,343,UI_MUTED,8);
    MakeButton("Execute","ENTER TRADE",16,308,308,30);
    RenderTradeButtons();
+  }
+
+// The dock stays on the left. It moves below the full Risk Manager or below
+// its small tab, so any combination of expanded/collapsed states stays separate.
+void PositionDock(const bool force=false)
+  {
+   int width=(int)ChartGetInteger(0,CHART_WIDTH_IN_PIXELS,0);
+   if(!force && width==dock_chart_width) return;
+   dock_chart_width=width;
+   int left=dock_expanded ? 10 : 8;
+   int top=expanded ? 375 : 55;
+   string ids[]={"DockPanel","DockTitle","DockCollapse",
+                 "CandleToggle","SessionToggle","HistoryToggle"};
+   int xs[]={0,10,dock_expanded?292:2,6,110,214};
+   int ys[]={0,5,2,28,28,28};
+   for(int i=0;i<ArraySize(ids);i++)
+     {
+      ObjectSetInteger(0,PFX+ids[i],OBJPROP_XDISTANCE,left+xs[i]);
+      ObjectSetInteger(0,PFX+ids[i],OBJPROP_YDISTANCE,top+ys[i]);
+     }
+   string marks[]={"CandleMark","SessionMark","HistoryMark"};
+   int mark_xs[]={12,116,220};
+   for(int i=0;i<ArraySize(marks);i++)
+     {
+      ObjectSetInteger(0,PFX+marks[i],OBJPROP_XDISTANCE,left+mark_xs[i]);
+      ObjectSetInteger(0,PFX+marks[i],OBJPROP_YDISTANCE,top+35);
+     }
+  }
+
+void SetDockExpanded(const bool show)
+  {
+   dock_expanded=show;
+   ObjectSetInteger(0,PFX+"DockPanel",OBJPROP_XSIZE,show?320:40);
+   ObjectSetInteger(0,PFX+"DockPanel",OBJPROP_YSIZE,show?58:22);
+   ObjectSetInteger(0,PFX+"DockPanel",OBJPROP_BGCOLOR,show?UI_PANEL:UI_DOCK);
+   ObjectSetInteger(0,PFX+"DockTitle",OBJPROP_TIMEFRAMES,
+                    show?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
+   ObjectSetInteger(0,PFX+"DockCollapse",OBJPROP_XSIZE,show?20:36);
+   ObjectSetInteger(0,PFX+"DockCollapse",OBJPROP_BGCOLOR,UI_DOCK);
+   ObjectSetInteger(0,PFX+"DockCollapse",OBJPROP_COLOR,clrWhite);
+   ObjectSetInteger(0,PFX+"DockCollapse",OBJPROP_BORDER_COLOR,UI_DOCK);
+   SetText("DockCollapse",show?"-":"T +");
+   string ids[]={"CandleToggle","SessionToggle","HistoryToggle"};
+   for(int i=0;i<ArraySize(ids);i++)
+      ObjectSetInteger(0,PFX+ids[i],OBJPROP_TIMEFRAMES,
+                       show?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
+   string marks[]={"CandleMark","SessionMark","HistoryMark"};
+   for(int i=0;i<ArraySize(marks);i++)
+      ObjectSetInteger(0,PFX+marks[i],OBJPROP_TIMEFRAMES,
+                       show?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
+   PositionDock(true);
+   SavePanelState();
+  }
+
+void CreateDockControls()
+  {
+   string name=PFX+"DockPanel";
+   ObjectCreate(0,name,OBJ_RECTANGLE_LABEL,0,0,0);
+   ObjectSetInteger(0,name,OBJPROP_CORNER,CORNER_LEFT_UPPER);
+   ObjectSetInteger(0,name,OBJPROP_XSIZE,320);
+   ObjectSetInteger(0,name,OBJPROP_YSIZE,58);
+   ObjectSetInteger(0,name,OBJPROP_BGCOLOR,UI_PANEL);
+   ObjectSetInteger(0,name,OBJPROP_BORDER_COLOR,UI_BORDER);
+   ObjectSetInteger(0,name,OBJPROP_SELECTABLE,false);
+   ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
+   ObjectSetInteger(0,name,OBJPROP_BACK,false);
+   ObjectSetInteger(0,name,OBJPROP_ZORDER,UI_Z_PANEL);
+   MakeLabel("DockTitle","CHART TOOLS",20,380,UI_DOCK,8);
+   MakeButton("DockCollapse","-",302,377,20,18);
+   ObjectSetString(0,PFX+"DockCollapse",OBJPROP_TOOLTIP,"Expand or collapse Chart Tools");
+   MakeButton("CandleToggle","CANDLES: OFF",16,403,100,22);
+   MakeButton("SessionToggle","SESSIONS: OFF",120,403,100,22);
+   MakeButton("HistoryToggle","HISTORY: OFF",224,403,100,22);
+   MakeStatusMark("CandleMark");
+   MakeStatusMark("SessionMark");
+   MakeStatusMark("HistoryMark");
+   string ids[]={"CandleToggle","SessionToggle","HistoryToggle"};
+   for(int i=0;i<ArraySize(ids);i++)
+      ObjectSetInteger(0,PFX+ids[i],OBJPROP_FONTSIZE,8);
+   SetDockExpanded(dock_expanded);
   }
 
 // Create the three draggable plan lines and their labels at the current plan
@@ -956,7 +1123,21 @@ void BuildChartObjects()
    // MT5 foreground objects stack by creation order. Create the opaque panel
    // last so its background and controls cover every plan/indicator drawing.
    CreatePanelControls();
+   CreateDockControls();
    SetExpanded(expanded);
+   // A native hit area plus a visible label keep the collapse control readable
+   // even when MT5's small button glyph is not painted over the caption.
+   MakeButton("MinimizeHit","",expanded?300:10,27,expanded?24:36,18);
+   ObjectSetInteger(0,PFX+"MinimizeHit",OBJPROP_BGCOLOR,UI_CAPTION);
+   ObjectSetInteger(0,PFX+"MinimizeHit",OBJPROP_BORDER_COLOR,UI_CAPTION);
+   ObjectSetInteger(0,PFX+"MinimizeHit",OBJPROP_ZORDER,UI_Z_ITEM+10);
+   MakeLabel("MinimizeLabel",expanded?"[-]":"R +",expanded?303:15,29,
+             clrWhite,9);
+   ObjectSetInteger(0,PFX+"MinimizeLabel",OBJPROP_ZORDER,UI_Z_ITEM+11);
+   ObjectSetString(0,PFX+"MinimizeHit",OBJPROP_TOOLTIP,
+                   "Expand or collapse Risk Manager");
+   ObjectSetString(0,PFX+"MinimizeLabel",OBJPROP_TOOLTIP,
+                   "Expand or collapse Risk Manager");
    UpdateLineLabels();
   }
 
@@ -977,6 +1158,7 @@ int OnInit()
    is_buy=(RiskManagementAgent::LoadNumber("buy",1.0)>0.5);
    order_mode=(int)RiskManagementAgent::LoadNumber("order",0.0);
    expanded=(RiskManagementAgent::LoadNumber("expanded",1.0)>0.5);
+   dock_expanded=(RiskManagementAgent::LoadNumber("dockexpanded",1.0)>0.5);
    use_take_profit=(RiskManagementAgent::LoadNumber("takeprofit",1.0)>0.5);
    max_trades_per_day=(int)RiskManagementAgent::LoadNumber("maxtrades",(double)InpMaxTradesPerDay);
    if(max_trades_per_day<0) max_trades_per_day=0;
@@ -987,6 +1169,8 @@ int OnInit()
    // restore the user's original preference in OnDeinit().
    saved_chart_foreground=(bool)ChartGetInteger(0,CHART_FOREGROUND);
    ChartSetInteger(0,CHART_FOREGROUND,false);
+   bool show_history=(RiskManagementAgent::LoadNumber("historyvisible",0.0)>0.5);
+   ChartSetInteger(0,CHART_SHOW_TRADE_HISTORY,show_history);
 
    BuildChartObjects();
    ChartSetInteger(0,CHART_EVENT_MOUSE_MOVE,true);
@@ -1003,6 +1187,8 @@ void OnDeinit(const int reason)
    SavePanelState();
    SavePlanState();
    EventKillTimer();
+   if(candle_handle!=INVALID_HANDLE) IndicatorRelease(candle_handle);
+   if(session_handle!=INVALID_HANDLE) IndicatorRelease(session_handle);
    ObjectsDeleteAll(0,PFX); // only our SRP_ objects
    ChartSetInteger(0,CHART_FOREGROUND,saved_chart_foreground);
    ChartRedraw();
@@ -1097,7 +1283,8 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
 
    if(id!=CHARTEVENT_OBJECT_CLICK) { RefreshPanel(); return; }
 
-   if(sparam==PFX+"Collapse") SetExpanded(!expanded);
+   if(sparam==PFX+"MinimizeHit" || sparam==PFX+"MinimizeLabel")
+      SetExpanded(!expanded);
    else if(sparam==PFX+"Side")
      {
       is_buy=!is_buy;
@@ -1137,6 +1324,23 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
       ResetLines();
       Disarm("Reset to 3R");
      }
+   else if(sparam==PFX+"CandleToggle")
+     {
+      ToggleIndicator(CANDLE_NAME,"Battlestation\\CandleMarkers",candle_handle);
+      BuildChartObjects();
+     }
+   else if(sparam==PFX+"SessionToggle")
+     {
+      ToggleIndicator(SESSION_NAME,"Battlestation\\SessionMarkers",session_handle);
+      BuildChartObjects();
+     }
+   else if(sparam==PFX+"HistoryToggle")
+     {
+      bool show=!((bool)ChartGetInteger(0,CHART_SHOW_TRADE_HISTORY));
+      if(ChartSetInteger(0,CHART_SHOW_TRADE_HISTORY,show))
+         RiskManagementAgent::SaveNumber("historyvisible",show?1.0:0.0);
+     }
+   else if(sparam==PFX+"DockCollapse") SetDockExpanded(!dock_expanded);
    else if(sparam==PFX+"PickSL")
      {
       if(picking_sl) CancelCandlePick();

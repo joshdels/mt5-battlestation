@@ -133,7 +133,7 @@ void DrawArrow(const string name,const datetime when,const double price,
    ObjectSetInteger(0,name,OBJPROP_WIDTH,MathMax(1,size));
    // up arrow hangs below its anchor (at the low); down arrow sits above it.
    ObjectSetInteger(0,name,OBJPROP_ANCHOR,up?ANCHOR_TOP:ANCHOR_BOTTOM);
-   ObjectSetInteger(0,name,OBJPROP_BACK,false);
+   ObjectSetInteger(0,name,OBJPROP_BACK,true);
    ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
    ObjectSetInteger(0,name,OBJPROP_SELECTABLE,true); // clickable for details
    ObjectSetInteger(0,name,OBJPROP_SELECTED,false);
@@ -162,7 +162,7 @@ void DrawTopText(const string name,const datetime when,const string text,
    ObjectSetInteger(0,name,OBJPROP_COLOR,clr);
    ObjectSetDouble(0,name,OBJPROP_ANGLE,vertical?90.0:0.0);
    ObjectSetInteger(0,name,OBJPROP_ANCHOR,vertical?ANCHOR_RIGHT_UPPER:ANCHOR_LEFT_UPPER);
-   ObjectSetInteger(0,name,OBJPROP_BACK,false);
+   ObjectSetInteger(0,name,OBJPROP_BACK,true);
    ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
    ObjectSetInteger(0,name,OBJPROP_SELECTABLE,false);
   }

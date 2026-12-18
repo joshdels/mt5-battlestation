@@ -24,6 +24,10 @@ trade signals and do not predict the next move.
 3. Compile the indicator in MetaEditor and require `0 errors, 0 warnings`.
 4. Attach **CandleMarkers** from Navigator > Indicators to a chart.
 
+If **SimpleRiskPanel** is on the chart, its **Chart Tools > CANDLES** switch can
+attach or remove Candle Markers. Reattaching through that switch uses the
+indicator's default inputs; use MT5's indicator properties for custom settings.
+
 The indicator uses the current chart's symbol and timeframe. `InpHighlightBars`
 sets how many closed candles are reviewed. Set `InpHighlightDays` above zero to
 use a number of days instead. Older markers require that history to be loaded in

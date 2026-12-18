@@ -77,6 +77,10 @@ Use the specialist playbooks in `.agents/` when the work touches their scope:
   sufficient to understand the control.
 - Release `OBJ_BUTTON` state after click handling so controls do not remain
   visually pressed.
+- For compact panel toggles, keep a visible text label and a native clickable
+  chart object. Identify collapsed tabs by feature (`R +`, `T +`) and show both
+  text and a restrained color mark for on/off state. Match the existing navy,
+  slate, and light-grey panel theme; do not rely on unverified icon fonts.
 - Keep layouts compact, aligned, and usable at common Windows display scaling.
 
 ## Editing Rules

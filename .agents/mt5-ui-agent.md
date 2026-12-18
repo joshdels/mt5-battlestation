@@ -15,6 +15,10 @@ and drawings.
 - Verify that market mode locks Entry while pending modes allow it to be dragged.
 - Ensure labels do not obscure inputs and status text fits inside the panel.
 - Reset button state after every chart-object click.
+- Keep each collapse control visible in both states, with a native hit target and
+  an explicit feature label on compact tabs. Use a small native status mark plus
+  ON/OFF text for chart tools; use navy/slate for controls and blue only for an
+  active state. Verify icon fonts in MT5 before using them.
 - Avoid custom bitmap assets when standard MT5 controls or short text work.
 - Compile after edits and request an in-terminal visual check when one cannot be
   performed automatically.
