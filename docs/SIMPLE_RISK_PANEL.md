@@ -55,6 +55,20 @@ blue means ON, grey means OFF.
   saved on a chart takes precedence over the new default.
 - Lets you hover and select a candle to place SL beyond its low/high plus the
   current spread; TP then moves automatically to the selected R:R.
+- For **Limit and Stop** orders, lets you set the trade from one candle. **PICK
+  ENTRY** marks the hovered candle (just outside its wick) and, in a single click,
+  places both the entry and the SL (beyond the protecting wick + one spread):
+  - **Limit** shows a **FULL / 50%** toggle for the entry: FULL snaps to the
+    candle's high or low (whichever is nearer price), 50% to its midpoint.
+  - **Stop** has no toggle — the entry is the candle's breakout wick (Buy Stop at
+    the high, Sell Stop at the low).
+
+  The SL goes below the low for buys and above the high for sells; fine-tune it
+  afterwards with PICK SL or by dragging the red line if you like. Buy entries add
+  one live spread (the chart is drawn from Bid but a buy fills on the Ask), so the
+  order triggers when the drawn candle level is touched; sells are exact. The order
+  keeps its Limit/Stop mode and the target re-centres at the chosen R:R. Market
+  orders track the live Ask/Bid.
 - With `InpSpreadComp` on (default), the spread is treated as a cost, not reward:
   **1R is measured to the raw wick** (spread excluded), the stop sits one live
   spread beyond the wick, and the target is `1R × R:R + one spread` so a 3R plan
@@ -146,6 +160,13 @@ Algo Trading switch must be enabled.
 7. For a pending order, drag Entry to a broker-valid side of current price:
    - Buy Limit below Ask; Sell Limit above Bid.
    - Buy Stop above Ask; Sell Stop below Bid.
+
+   Or click **PICK ENTRY** (Limit and Stop modes) and click a candle to set the
+   entry and SL together. In Limit mode the **FULL / 50%** toggle chooses the
+   candle's high/low edge or its midpoint; a Stop uses the breakout wick. The SL is
+   dropped beyond the opposite wick (+ one spread) — adjust it afterwards with PICK
+   SL or the red line if needed. Buy entries include one spread so they fill when
+   the drawn level is touched; sells are exact. Market mode tracks the Ask/Bid.
 8. Read the calculated lot and estimated risk. Click **ENTER TRADE** once, verify
    everything, then click the orange **CLICK AGAIN TO ENTER** button to send it.
 

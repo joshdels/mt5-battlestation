@@ -11,7 +11,7 @@ and drawings.
 - Reuse the native UI constants and object helpers already defined by the EA.
 - Maintain consistent padding, row height, alignment, capitalization, and font.
 - Keep panel controls above chart drawings with foreground and z-order settings.
-- Keep Entry dark grey, Stop Loss red, and Take Profit blue.
+- Keep Entry orange, Stop Loss red, and Take Profit blue.
 - Verify that market mode locks Entry while pending modes allow it to be dragged.
 - Ensure labels do not obscure inputs and status text fits inside the panel.
 - Reset button state after every chart-object click.

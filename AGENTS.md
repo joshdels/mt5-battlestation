@@ -79,7 +79,7 @@ Use the specialist playbooks in `.agents/` when the work touches their scope:
 - Risk-plan colors are fixed unless the user requests otherwise:
   - Stop Loss: red
   - Take Profit: blue
-  - Entry: dark grey
+  - Entry: orange (chosen for visibility over the earlier dark grey)
 - Use color to communicate meaning or state, not as decoration. Text must remain
   sufficient to understand the control.
 - Release `OBJ_BUTTON` state after click handling so controls do not remain

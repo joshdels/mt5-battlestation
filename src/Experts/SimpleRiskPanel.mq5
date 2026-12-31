@@ -7,7 +7,7 @@
 //| Slippage, gaps, commissions, and swaps can change the real loss. |
 //+------------------------------------------------------------------+
 #property copyright "MT5 Battlestation"
-#property version   "1.31"
+#property version   "1.32"
 #property strict
 
 #include <Trade/Trade.mqh>
@@ -56,6 +56,7 @@ const color UI_BORDER  = C'128,128,128';
 const color UI_TEXT    = C'32,32,32';
 const color UI_MUTED   = C'96,96,96';
 const color UI_ENTRY   = C'70,70,70';
+const color UI_ENTRYLN = C'255,140,0';   // entry PLAN LINE: orange for visibility
 const color UI_STOP    = C'220,20,60';
 const color UI_TARGET  = C'30,144,255';
 //--- Classic Windows dialog group boxes and primary trade buttons.
@@ -83,6 +84,8 @@ bool   dock_expanded = true;   // chart tools dock can collapse independently
 int    dock_chart_width = -1;  // reposition dock only when chart width changes
 datetime panel_bar = 0;        // last bar the panel was raised above markers
 bool   picking_sl  = false;    // hover and click a candle to place the stop
+bool   picking_entry = false;  // hover and click a candle to place the pending entry
+bool   entry_full  = true;     // candle entry level: true=full (nearest extreme), false=50% midpoint
 int    hover_shift = -1;
 double risk_value  = 1.0;
 double desired_rr  = 2.0;
@@ -489,6 +492,49 @@ void CancelCandlePick()
    SetText("PickSL","PICK SL");
   }
 
+void CancelEntryPick()
+  {
+   picking_entry=false;
+   hover_shift=-1;
+   ObjectDelete(0,PICK_ARROW);
+   SetText("PickEntry","PICK ENTRY");
+  }
+
+// Where a picked candle places the pending entry.
+//  - LIMIT: FULL = the candle edge nearest current price; 50% = the midpoint.
+//  - STOP : always the breakout edge in the trade direction (Buy Stop = high,
+//           Sell Stop = low). The FULL/50% choice does not apply to stops.
+// Then one live spread is added for BUYS: the chart candle is drawn from Bid, but
+// a buy fills on the Ask (one spread higher), so lifting a buy entry by the spread
+// makes it trigger when the drawn candle level is actually touched. Sells fill on
+// the Bid the candle already shows, so their entry is left exact.
+double CandleEntryLevel(const int shift)
+  {
+   double high=iHigh(_Symbol,_Period,shift);
+   double low =iLow(_Symbol,_Period,shift);
+   double raw;
+   if(order_mode==2)                 // Stop: breakout edge
+      raw=is_buy ? high : low;
+   else if(!entry_full)              // Limit: 50% midpoint
+      raw=(high+low)/2.0;
+   else                              // Limit: FULL = edge nearest price
+     {
+      double price=MidPrice();
+      raw=(MathAbs(high-price)<=MathAbs(low-price)) ? high : low;
+     }
+   return is_buy ? raw+SpreadPrice() : raw;
+  }
+
+// Status prompt shown while a candle is being picked for the entry.
+string EntryPickPrompt()
+  {
+   if(order_mode==2)
+      return is_buy ? "Click a candle: Buy Stop high, SL below low"
+                    : "Click a candle: Sell Stop low, SL above high";
+   return entry_full ? "Click a candle: entry at edge, SL beyond wick"
+                     : "Click a candle: entry at 50%, SL beyond wick";
+  }
+
 void HighlightCandle(const int shift)
   {
    if(shift<0 || shift>=Bars(_Symbol,_Period)) return;
@@ -502,11 +548,27 @@ void HighlightCandle(const int shift)
    datetime center=left+(right-left)/2;
    double spread_gap=(double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD)*_Point*2.0;
    double arrow_gap=MathMax((high-low)*0.15,MathMax(spread_gap,5.0*_Point));
-   double arrow_price=is_buy ? low-arrow_gap : high+arrow_gap;
+   double arrow_price;
+   int    arrow_code;
+   if(picking_entry)
+     {
+      // Mark the candle from just outside a wick tip (+ spacing) so the arrow never
+      // sits on the body. A Buy/Sell Stop marks the breakout wick; a Limit marks
+      // the wick nearest price (its FULL edge, and the side the 50% leans toward).
+      bool high_side=(order_mode==2) ? is_buy
+                     : (MathAbs(high-MidPrice())<=MathAbs(low-MidPrice()));
+      arrow_price=high_side ? high+arrow_gap : low-arrow_gap;
+      arrow_code =high_side ? 234 : 233; // point down onto the high / up onto the low
+     }
+   else
+     {
+      arrow_price=is_buy ? low-arrow_gap : high+arrow_gap;
+      arrow_code =is_buy ? 233 : 234;
+     }
    if(ObjectFind(0,PICK_ARROW)<0)
       ObjectCreate(0,PICK_ARROW,OBJ_ARROW,0,center,arrow_price);
    else ObjectMove(0,PICK_ARROW,0,center,arrow_price);
-   ObjectSetInteger(0,PICK_ARROW,OBJPROP_ARROWCODE,is_buy ? 233 : 234);
+   ObjectSetInteger(0,PICK_ARROW,OBJPROP_ARROWCODE,arrow_code);
    ObjectSetInteger(0,PICK_ARROW,OBJPROP_COLOR,clrBlack);
    ObjectSetInteger(0,PICK_ARROW,OBJPROP_WIDTH,2);
    ObjectSetInteger(0,PICK_ARROW,OBJPROP_SELECTABLE,false);
@@ -514,7 +576,10 @@ void HighlightCandle(const int shift)
    ObjectSetInteger(0,PICK_ARROW,OBJPROP_BACK,true);
   }
 
-void ApplyCandleStop(const int shift)
+// Set the protective stop from a candle's protecting wick (Buy = below the low,
+// Sell = above the high) with one live spread of buffer. Shared by PICK SL and by
+// the Stop-breakout entry pick so both place the stop identically.
+void SetStopFromCandle(const int shift)
   {
    double wick=is_buy ? iLow(_Symbol,_Period,shift)
                       : iHigh(_Symbol,_Period,shift);
@@ -526,11 +591,39 @@ void ApplyCandleStop(const int shift)
    // reward multiple); otherwise 1R is the padded stop, matching older behaviour.
    raw_stop_price=NPrice(spread_comp ? wick : stop_price);
    ObjectSetDouble(0,LINE_S,OBJPROP_PRICE,stop_price);
+  }
+
+void ApplyCandleStop(const int shift)
+  {
+   SetStopFromCandle(shift);
    PutTargetAtRR();
    CancelCandlePick();
    SavePlanState();
    Disarm(spread_comp ? "SL = wick + spread; TP compensates spread"
                       : "SL set from candle + spread");
+  }
+
+// Place a pending entry at a picked candle's level (CandleEntryLevel holds the
+// Limit vs Stop rule). The stop is left exactly as it is (PICK SL or the dragged
+// red line still own it); only the entry moves. The order keeps the mode the user
+// chose (no AutoPendingMode here), so a pick never silently flips Limit<->Stop;
+// the target is re-placed at the chosen R:R against the unchanged stop, and
+// GeometryIsValid flags an invalid pending side.
+void ApplyCandleEntry(const int shift)
+  {
+   entry_price=NPrice(CandleEntryLevel(shift));
+   ObjectSetDouble(0,LINE_E,OBJPROP_PRICE,entry_price);
+   // One candle defines the whole trade: the same click that sets the entry also
+   // drops the SL beyond the protecting wick (+ spread), for both Limit and Stop.
+   // The SL can still be fine-tuned afterwards with PICK SL or the dragged line.
+   SetStopFromCandle(shift);
+   PutTargetAtRR();
+   CancelEntryPick();
+   SavePlanState();
+   if(order_mode==2)
+      Disarm("Stop entry + SL set from candle");
+   else
+      Disarm(StringFormat("Limit entry + SL from candle (%s)",entry_full ? "full" : "50%"));
   }
 
 bool GeometryIsValid(string &why)
@@ -638,6 +731,7 @@ void SavePanelState()
    RiskManagementAgent::SaveNumber("dockexpanded",dock_expanded?1.0:0.0);
    RiskManagementAgent::SaveNumber("takeprofit",use_take_profit?1.0:0.0);
    RiskManagementAgent::SaveNumber("maxtrades",(double)max_trades_per_day);
+   RiskManagementAgent::SaveNumber("entryfull",entry_full?1.0:0.0);
   }
 
 // The risk plan is a set of absolute price levels, so it belongs to the symbol,
@@ -705,7 +799,7 @@ void SetExpanded(const bool show)
    // Collapse to a single tab with breathing room from the left chart edge.
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_XDISTANCE,expanded?10:8);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_XSIZE,expanded?320:40);
-   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,expanded?340:22);
+   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,expanded?370:22);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_BGCOLOR,expanded?UI_PANEL:UI_CAPTION);
    ObjectSetInteger(0,PFX+"Caption",OBJPROP_TIMEFRAMES,
                     expanded?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
@@ -718,7 +812,7 @@ void SetExpanded(const bool show)
    ObjectSetInteger(0,PFX+"MinimizeLabel",OBJPROP_TIMEFRAMES,OBJ_ALL_PERIODS);
    SetText("MinimizeLabel",expanded?"[-]":"R +");
    string ids[]={"GroupAcct","GroupAcct_T","Symbol","Exposure","TradesToday","MaxTrCap",
-                 "GroupOrder","GroupOrder_T","Order","PickSL","Reset",
+                 "GroupOrder","GroupOrder_T","Order","PickSL","PickEntry","EntryLevel","Reset",
                  "GroupRisk","GroupRisk_T","RiskMode","RRCaption","CalcRisk",
                  "Metrics","Side","Execute","Status","TakeProfit"};
    for(int i=0;i<ArraySize(ids);i++)
@@ -842,7 +936,8 @@ void RefreshPanel()
            : StringFormat("Trades today  %d",trades_today));
 
    color status_color=UI_MUTED;
-   if(picking_sl)        { SetText("Status",is_buy ? "BUY: arrow below candle" : "SELL: arrow above candle"); status_color=UI_TEXT; }
+   if(picking_entry)     { SetText("Status",entry_full ? "Click a candle: entry at its near edge" : "Click a candle: entry at its 50%"); status_color=UI_TEXT; }
+   else if(picking_sl)   { SetText("Status",is_buy ? "BUY: arrow below candle" : "SELL: arrow above candle"); status_color=UI_TEXT; }
    else if(!valid)       { SetText("Status",why);                        status_color=UI_STOP; }
    else if(TradeLimitReached()) { SetText("Status",StringFormat("Daily limit reached (%d/%d)",trades_today,max_trades_per_day)); status_color=UI_STOP; }
    else if(lots<=0.0)    { SetText("Status","Below minimum lot");        status_color=UI_STOP; }
@@ -856,6 +951,17 @@ void RefreshPanel()
    ObjectSetInteger(0,LABEL_T,OBJPROP_TIMEFRAMES,
                     expanded && use_take_profit ? OBJ_ALL_PERIODS : OBJ_NO_PERIODS);
    ObjectSetInteger(0,LINE_T,OBJPROP_SELECTABLE,expanded && use_take_profit);
+   // The candle entry picker is for pending orders (Limit and Stop). Market entry
+   // follows the live Ask/Bid, so hide it there. The FULL/50% toggle is Limit-only
+   // because a Stop always enters at the candle's breakout edge; when it is hidden,
+   // PICK ENTRY widens to fill the row.
+   bool show_entry_pick=expanded && order_mode!=0;
+   bool show_level=expanded && order_mode==1;
+   ObjectSetInteger(0,PFX+"PickEntry",OBJPROP_TIMEFRAMES,show_entry_pick?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
+   ObjectSetInteger(0,PFX+"PickEntry",OBJPROP_XSIZE,show_level?90:134);
+   ObjectSetInteger(0,PFX+"EntryLevel",OBJPROP_TIMEFRAMES,show_level?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
+   SetText("PickEntry",picking_entry?"CANCEL":"PICK ENTRY");
+   SetText("EntryLevel",entry_full?"FULL":"50%");
    UpdateLineLabels();
    ChartRedraw();
   }
@@ -968,7 +1074,7 @@ void CreatePanelControls()
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_XDISTANCE,10);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_YDISTANCE,25);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_XSIZE,320);
-   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,340);
+   ObjectSetInteger(0,PFX+"Panel",OBJPROP_YSIZE,370);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_BGCOLOR,UI_PANEL);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_BORDER_COLOR,UI_BORDER);
    ObjectSetInteger(0,PFX+"Panel",OBJPROP_SELECTABLE,false);
@@ -1005,14 +1111,22 @@ void CreatePanelControls()
    MakeLabel("MaxTrCap","Limit",228,108,UI_MUTED,8);
    MakeEdit(EDIT_MAXTR,IntegerToString(max_trades_per_day),268,104,48,18);
 
-   // Left group: order type and stop-loss tools.
-   MakeGroup("GroupOrder","TRADE",16,132,150,116);
+   // Left group: order type and the candle entry/stop pickers.
+   MakeGroup("GroupOrder","TRADE",16,132,150,146);
    MakeButton("Side","BUY",24,150,134,24);
    MakeButton("Order","MARKET",24,180,134,24);
    MakeButton("PickSL","PICK SL",24,210,134,24);
+   // Pending-only: pick the entry from a candle. FULL = candle edge nearest
+   // price, 50% = candle midpoint. Hidden in Market mode (entry = Ask/Bid).
+   MakeButton("PickEntry","PICK ENTRY",24,240,90,24);
+   MakeButton("EntryLevel",entry_full?"FULL":"50%",118,240,40,24);
+   ObjectSetInteger(0,PFX+"PickEntry",OBJPROP_FONTSIZE,8);
+   ObjectSetInteger(0,PFX+"EntryLevel",OBJPROP_FONTSIZE,8);
+   ObjectSetString(0,PFX+"PickEntry",OBJPROP_TOOLTIP,"Click a candle to set the pending entry");
+   ObjectSetString(0,PFX+"EntryLevel",OBJPROP_TOOLTIP,"Entry level: FULL candle edge or 50% midpoint");
 
    // Right group: risk sizing inputs and the calculated money risk.
-   MakeGroup("GroupRisk","RISK / REWARD",174,132,150,116);
+   MakeGroup("GroupRisk","RISK / REWARD",174,132,150,146);
    MakeButton("RiskMode","RISK %",182,150,134,22);
    MakeEdit(EDIT_RISK,DoubleToString(risk_value,2),182,176,134,22);
    MakeLabel("RRCaption","R:R",182,206,UI_TEXT,8);
@@ -1020,11 +1134,11 @@ void CreatePanelControls()
    MakeLabel("CalcRisk","",182,230,UI_MUTED,8);
 
    // Result line, then the primary Buy/Sell actions and status.
-   MakeLabel("Metrics","",24,256,UI_TEXT,9);
-   MakeButton("TakeProfit","TP BY R:R",16,278,150,25);
-   MakeButton("Reset","RESET",174,278,150,25);
-   MakeLabel("Status","Ready",24,343,UI_MUTED,8);
-   MakeButton("Execute","ENTER TRADE",16,308,308,30);
+   MakeLabel("Metrics","",24,286,UI_TEXT,9);
+   MakeButton("TakeProfit","TP BY R:R",16,308,150,25);
+   MakeButton("Reset","RESET",174,308,150,25);
+   MakeLabel("Status","Ready",24,373,UI_MUTED,8);
+   MakeButton("Execute","ENTER TRADE",16,338,308,30);
    RenderTradeButtons();
   }
 
@@ -1036,7 +1150,7 @@ void PositionDock(const bool force=false)
    if(!force && width==dock_chart_width) return;
    dock_chart_width=width;
    int left=dock_expanded ? 10 : 8;
-   int top=expanded ? 375 : 55;
+   int top=expanded ? 405 : 55;
    string ids[]={"DockPanel","DockTitle","DockCollapse",
                  "CandleToggle","SessionToggle","HistoryToggle","NewsToggle"};
    int xs[]={0,10,dock_expanded?292:2,6,82,158,234};
@@ -1116,11 +1230,11 @@ void CreateDockControls()
 void CreatePlanLines()
   {
    double mid=MidPrice();
-   MakeLine(LINE_E,entry_price >0.0 ? entry_price : mid,       UI_ENTRY, STYLE_DOT);
+   MakeLine(LINE_E,entry_price >0.0 ? entry_price : mid,       UI_ENTRYLN,STYLE_DOT);
    ObjectSetInteger(0,LINE_E,OBJPROP_WIDTH,1);
    MakeLine(LINE_S,stop_price  >0.0 ? stop_price  : mid*0.995, UI_STOP,  STYLE_DASH);
    MakeLine(LINE_T,target_price>0.0 ? target_price: mid*1.010, UI_TARGET,STYLE_DASH);
-   MakeLineLabel(LABEL_E,UI_ENTRY);
+   MakeLineLabel(LABEL_E,UI_ENTRYLN);
    MakeLineLabel(LABEL_S,UI_STOP);
    MakeLineLabel(LABEL_T,UI_TARGET);
   }
@@ -1172,6 +1286,7 @@ int OnInit()
    expanded=(RiskManagementAgent::LoadNumber("expanded",1.0)>0.5);
    dock_expanded=(RiskManagementAgent::LoadNumber("dockexpanded",1.0)>0.5);
    use_take_profit=(RiskManagementAgent::LoadNumber("takeprofit",1.0)>0.5);
+   entry_full=(RiskManagementAgent::LoadNumber("entryfull",1.0)>0.5);
    max_trades_per_day=(int)RiskManagementAgent::LoadNumber("maxtrades",(double)InpMaxTradesPerDay);
    if(max_trades_per_day<0) max_trades_per_day=0;
    RecountTradesToday();
@@ -1215,7 +1330,7 @@ void OnTimer(){ RecountTradesToday(); RefreshPanel(); }
 void OnChartEvent(const int id,const long &lparam,const double &dparam,
                   const string &sparam)
   {
-   if(id==CHARTEVENT_MOUSE_MOVE && picking_sl)
+   if(id==CHARTEVENT_MOUSE_MOVE && (picking_sl || picking_entry))
      {
       int subwindow=0;
       datetime cursor_time=0;
@@ -1233,10 +1348,11 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
       return;
      }
 
-   // A chart click confirms the candle currently outlined by PICK SL.
-   if(id==CHARTEVENT_CLICK && picking_sl && hover_shift>=0)
+   // A chart click confirms the candle currently outlined by PICK SL / PICK ENTRY.
+   if(id==CHARTEVENT_CLICK && (picking_sl || picking_entry) && hover_shift>=0)
      {
-      ApplyCandleStop(hover_shift);
+      if(picking_entry) ApplyCandleEntry(hover_shift);
+      else              ApplyCandleStop(hover_shift);
       RefreshPanel();
       return;
      }
@@ -1256,6 +1372,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
       AutoPendingMode(); // Limit vs Stop follows where the entry line now sits
       SavePlanState();
       CancelCandlePick();
+      CancelEntryPick();
       Disarm("Lines changed - review and arm again");
       RefreshPanel();
       return;
@@ -1302,6 +1419,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
      {
       is_buy=!is_buy;
       CancelCandlePick();
+      CancelEntryPick();
       ResetLines();
       Disarm("Side reset");
      }
@@ -1309,6 +1427,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
      {
       order_mode=(order_mode+1)%3;
       CancelCandlePick();
+      CancelEntryPick();
       ResetLines();
       Disarm(ModeText()+" reset");
      }
@@ -1334,6 +1453,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
       desired_rr=3.0; // Reset restores the default 3R target
       ObjectSetString(0,EDIT_RR,OBJPROP_TEXT,DoubleToString(desired_rr,2));
       CancelCandlePick();
+      CancelEntryPick();
       ResetLines();
       Disarm("Reset to 3R");
      }
@@ -1364,11 +1484,36 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
       if(picking_sl) CancelCandlePick();
       else
         {
+         CancelEntryPick(); // the two pickers are mutually exclusive
          picking_sl=true;
          hover_shift=-1;
          SetText("PickSL","CANCEL");
          Disarm(is_buy ? "BUY: arrow below candle" : "SELL: arrow above candle");
         }
+     }
+   else if(sparam==PFX+"PickEntry")
+     {
+      // Entry picking is for pending orders (Limit and Stop), not Market.
+      if(order_mode==0)
+         Disarm("PICK ENTRY needs LIMIT or STOP mode");
+      else if(picking_entry) CancelEntryPick();
+      else
+        {
+         CancelCandlePick(); // the two pickers are mutually exclusive
+         picking_entry=true;
+         hover_shift=-1;
+         SetText("PickEntry","CANCEL");
+         Disarm(EntryPickPrompt());
+        }
+     }
+   else if(sparam==PFX+"EntryLevel")
+     {
+      entry_full=!entry_full;
+      SetText("EntryLevel",entry_full?"FULL":"50%");
+      SavePanelState();
+      if(picking_entry && hover_shift>=0) HighlightCandle(hover_shift);
+      Disarm(entry_full ? "Entry level: full candle edge"
+                        : "Entry level: 50% of candle");
      }
    else if(sparam==PFX+"Execute")
      {
