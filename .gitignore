@@ -1,0 +1,18 @@
+# Build logs and compiler output (the .ex5 binaries are tracked on purpose;
+# only logs and terminal-local artifacts are ignored).
+*.log
+build.log
+.build-ea.log
+
+# MetaEditor / MetaTrader local artifacts
+*.ex4
+*.tmp
+*.bak
+*.orig
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*~
+.idea/
+.vscode/

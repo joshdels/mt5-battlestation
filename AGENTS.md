@@ -20,9 +20,16 @@ Use the specialist playbooks in `.agents/` when the work touches their scope:
 
 - `.agents/mt5-ui-agent.md` for chart panels, controls, icons, and drawings.
 - `.agents/trading-safety-agent.md` for sizing, validation, and order execution.
-- `.agents/build-verification-agent.md` for compilation and release checks.
+- `.agents/build-verification-agent.md` for compilation and release checks
+  (Windows/Git-Bash and Linux/Wine recipes).
 - `.agents/candle-scanner-agent.md` for pin detection, multi-symbol scheduling,
   saved watchlists, duplicate protection, and scanner alerts.
+- `.agents/session-news-agent.md` for session/day/week/month lines, economic-
+  calendar news arrows, and the shared panel NEWS switch contract.
+- `.agents/documentation-agent.md` for keeping `README.md` and `docs/` in step
+  with the code.
+- `.agents/release-packaging-agent.md` for the build scripts, install surface,
+  and keeping committed `.ex5` binaries matched to their sources.
 
 ## Project Layout
 

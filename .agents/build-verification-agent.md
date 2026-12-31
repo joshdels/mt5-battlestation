@@ -32,6 +32,28 @@ Stopping the terminal is mandatory: see the gotcha under step 3. The script skip
 the copy and exits non-zero if the log is not clean, so a stale `.ex5` is never
 published.
 
+### Linux / Wine
+
+`scripts/build-ea.sh` targets Git-Bash on Windows. On a Linux box where MT5 runs
+under Wine, use `scripts/build-ea-wine.sh` instead — same inputs, same clean-log
+requirement, same copy-back:
+
+```
+scripts/build-ea-wine.sh Experts/SimpleRiskPanel.mq5
+scripts/build-ea-wine.sh Indicators/SessionMarkers.mq5
+```
+
+Two Wine-specific gotchas are baked into that script:
+
+- `WINEPREFIX` must point at the MT5 prefix (`~/.mt5` here), not the default
+  `~/.wine`, or `C:\Program Files\MetaTrader 5` does not exist and the compiler
+  silently does nothing.
+- The `/compile:` path must be **relative** and run from inside the install dir
+  (e.g. `/compile:MQL5\Experts\Battlestation\SimpleRiskPanel.mq5`). An absolute
+  path containing spaces is re-split by MetaEditor and the compile no-ops with no
+  log. A portable install usually does not lock the `.ex5`, so the terminal can
+  stay open.
+
 ## Command-line build recipe (verified)
 
 MetaEditor can compile headlessly, which avoids depending on a human having the

@@ -65,14 +65,17 @@ blue means ON, grey means OFF.
   and target on the full padded stop with no spread added to the target.
 - Collapses to a small `R +` tab near the left chart edge; click it to expand the
   full Risk Manager panel.
-- Provides a separate, collapsible **CHART TOOLS** dock with **CANDLES** and
-  **SESSIONS** buttons to attach or remove the two Battlestation indicators.
-  **HISTORY** shows or hides MT5's historical entry/exit arrows on this chart;
-  it starts off for a clean chart and does not change trade records or open
-  position levels. The dock stays on the left, beneath the expanded Risk Manager
-  or its collapsed tab. When collapsed, it becomes a `T +` tab below it. Each
-  tool shows ON/OFF text with a small native MT5 chart-object status mark.
-  Install and compile both indicators before using their buttons.
+- Provides a separate, collapsible **CHART TOOLS** dock whose **CANDLES**,
+  **SESSIONS**, and **NEWS** buttons attach or remove the three Battlestation
+  indicators (Candle Markers, Session Markers, News Markers). Each is
+  independent, so News can be on with Sessions off. **HISTORY** shows or hides
+  MT5's historical entry/exit arrows on this chart; it starts off for a clean
+  chart and does not change trade records or open position levels. The dock
+  stays on the left, beneath the expanded Risk Manager or its collapsed tab.
+  When collapsed, it becomes a `T +` tab below it. Each tool shows its name with
+  a small native MT5 chart-object status mark and a lit background when on; hover
+  a switch for its ON/OFF state. Install and compile the three indicators before
+  using their buttons.
 - Hides and locks the Entry, Stop Loss, and Take Profit drawings while collapsed,
   then restores the same trade plan when expanded.
 - Follows the current chart symbol/timeframe and restores panel preferences when
@@ -86,8 +89,9 @@ use USD, PHP, EUR, or another deposit currency. MT5 performs the conversion.
 | Switch | ON | OFF |
 | --- | --- | --- |
 | **CANDLES** | Attaches Candle Markers to this chart. | Removes it and its own markers. |
-| **SESSIONS** | Attaches Session Markers to this chart. | Removes its session, split, and news objects. |
+| **SESSIONS** | Attaches Session Markers to this chart. | Removes its session and split lines. |
 | **HISTORY** | Shows MT5's historical entry/exit arrows on this chart. | Hides those arrows. Trade records and open-position levels remain. |
+| **NEWS** | Attaches News Markers (economic-calendar arrows), independent of SESSIONS. | Removes News Markers and its arrows. |
 
 History starts OFF unless a saved preference for this chart says otherwise. If
 you configured an indicator through its MT5 **Inputs** tab, removing it and
@@ -98,17 +102,22 @@ turning it on through the dock attaches a new instance with default inputs.
 1. In MT5, choose **File → Open Data Folder**.
 2. Under `MQL5`, copy `src/Experts/SimpleRiskPanel.mq5` to
    `Experts/Battlestation/`.
-3. Copy `src/Indicators/CandleMarkers.mq5` and
-   `src/Indicators/SessionMarkers.mq5` to `Indicators/Battlestation/`.
+3. Copy `src/Indicators/CandleMarkers.mq5`, `src/Indicators/SessionMarkers.mq5`,
+   and `src/Indicators/NewsMarkers.mq5` to `Indicators/Battlestation/`.
 4. Copy the repository's `src/Include/Battlestation` folder to
    `MQL5/Include/Battlestation`.
-5. Press **F4** to open MetaEditor. Compile the EA and both indicators with
+5. Press **F4** to open MetaEditor. Compile the EA and all three indicators with
    **F7**. Require `0 errors, 0 warnings` for each.
 6. Return to MT5, refresh Navigator, and attach **SimpleRiskPanel** from
    **Expert Advisors > Battlestation** to a demo chart. Chart Tools can then
-   attach the two indicators.
+   attach the three indicators.
 7. To send an order, enable **Allow Algo Trading** for the EA and MT5's main
    **Algo Trading** switch. Practice on a demo account first.
+
+Instead of steps 2–5 you can compile headlessly, which also copies the fresh
+`.ex5` into the repo: `scripts/build-ea.sh Experts/SimpleRiskPanel.mq5` on
+Windows/Git-Bash, or `scripts/build-ea-wine.sh Experts/SimpleRiskPanel.mq5` on
+Linux/Wine. Run it again for each indicator. Both require `0 errors, 0 warnings`.
 
 The EA includes
 `src/Include/Battlestation/Agents/RiskManagement/RiskManagementAgent.mqh`.

@@ -42,8 +42,12 @@ const string EDIT_MAXTR= "SRP_MaxTradesEdit";
 const string PICK_ARROW= "SRP_CandleArrow";
 const string CANDLE_NAME="Candle Markers";
 const string SESSION_NAME="Session Markers";
+// News arrows are their own indicator so the NEWS switch toggles them
+// independently of the session lines, exactly like CANDLES and SESSIONS.
+const string NEWS_NAME="News Markers";
 int candle_handle=INVALID_HANDLE;
 int session_handle=INVALID_HANDLE;
+int news_handle=INVALID_HANDLE;
 
 //--- MT5-native visual language: light workspace, raised controls, system text.
 const color UI_FACE    = C'240,240,240';
@@ -601,13 +605,19 @@ void ToggleIndicator(const string short_name,const string path,int &handle)
 void RefreshIndicatorButtons()
   {
    bool active[]={IndicatorAttached(CANDLE_NAME),IndicatorAttached(SESSION_NAME),
-                  (bool)ChartGetInteger(0,CHART_SHOW_TRADE_HISTORY)};
-   string buttons[]={"CandleToggle","SessionToggle","HistoryToggle"};
-   string marks[]={"CandleMark","SessionMark","HistoryMark"};
-   string titles[]={"CANDLES","SESSIONS","HISTORY"};
+                  (bool)ChartGetInteger(0,CHART_SHOW_TRADE_HISTORY),
+                  IndicatorAttached(NEWS_NAME)};
+   string buttons[]={"CandleToggle","SessionToggle","HistoryToggle","NewsToggle"};
+   string marks[]={"CandleMark","SessionMark","HistoryMark","NewsMark"};
+   string titles[]={"CANDLES","SESSIONS","HISTORY","NEWS"};
    for(int i=0;i<ArraySize(buttons);i++)
      {
-      SetText(buttons[i],titles[i]+(active[i]?"  ON":"  OFF"));
+      // Four switches share one 320px dock, so the face carries the name only;
+      // the color mark and lit background show state, and the tooltip spells it.
+      SetText(buttons[i],titles[i]);
+      ObjectSetString(0,PFX+buttons[i],OBJPROP_TOOLTIP,
+                      titles[i]+(active[i]?": ON (click to turn off)"
+                                          :": OFF (click to turn on)"));
       ObjectSetInteger(0,PFX+buttons[i],OBJPROP_BGCOLOR,
                        active[i]?UI_ON_BG:UI_FACE);
       ObjectSetInteger(0,PFX+marks[i],OBJPROP_BGCOLOR,
@@ -1028,16 +1038,16 @@ void PositionDock(const bool force=false)
    int left=dock_expanded ? 10 : 8;
    int top=expanded ? 375 : 55;
    string ids[]={"DockPanel","DockTitle","DockCollapse",
-                 "CandleToggle","SessionToggle","HistoryToggle"};
-   int xs[]={0,10,dock_expanded?292:2,6,110,214};
-   int ys[]={0,5,2,28,28,28};
+                 "CandleToggle","SessionToggle","HistoryToggle","NewsToggle"};
+   int xs[]={0,10,dock_expanded?292:2,6,82,158,234};
+   int ys[]={0,5,2,28,28,28,28};
    for(int i=0;i<ArraySize(ids);i++)
      {
       ObjectSetInteger(0,PFX+ids[i],OBJPROP_XDISTANCE,left+xs[i]);
       ObjectSetInteger(0,PFX+ids[i],OBJPROP_YDISTANCE,top+ys[i]);
      }
-   string marks[]={"CandleMark","SessionMark","HistoryMark"};
-   int mark_xs[]={12,116,220};
+   string marks[]={"CandleMark","SessionMark","HistoryMark","NewsMark"};
+   int mark_xs[]={12,88,164,240};
    for(int i=0;i<ArraySize(marks);i++)
      {
       ObjectSetInteger(0,PFX+marks[i],OBJPROP_XDISTANCE,left+mark_xs[i]);
@@ -1058,11 +1068,11 @@ void SetDockExpanded(const bool show)
    ObjectSetInteger(0,PFX+"DockCollapse",OBJPROP_COLOR,clrWhite);
    ObjectSetInteger(0,PFX+"DockCollapse",OBJPROP_BORDER_COLOR,UI_DOCK);
    SetText("DockCollapse",show?"-":"T +");
-   string ids[]={"CandleToggle","SessionToggle","HistoryToggle"};
+   string ids[]={"CandleToggle","SessionToggle","HistoryToggle","NewsToggle"};
    for(int i=0;i<ArraySize(ids);i++)
       ObjectSetInteger(0,PFX+ids[i],OBJPROP_TIMEFRAMES,
                        show?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
-   string marks[]={"CandleMark","SessionMark","HistoryMark"};
+   string marks[]={"CandleMark","SessionMark","HistoryMark","NewsMark"};
    for(int i=0;i<ArraySize(marks);i++)
       ObjectSetInteger(0,PFX+marks[i],OBJPROP_TIMEFRAMES,
                        show?OBJ_ALL_PERIODS:OBJ_NO_PERIODS);
@@ -1086,13 +1096,15 @@ void CreateDockControls()
    MakeLabel("DockTitle","CHART TOOLS",20,380,UI_DOCK,8);
    MakeButton("DockCollapse","-",302,377,20,18);
    ObjectSetString(0,PFX+"DockCollapse",OBJPROP_TOOLTIP,"Expand or collapse Chart Tools");
-   MakeButton("CandleToggle","CANDLES: OFF",16,403,100,22);
-   MakeButton("SessionToggle","SESSIONS: OFF",120,403,100,22);
-   MakeButton("HistoryToggle","HISTORY: OFF",224,403,100,22);
+   MakeButton("CandleToggle","CANDLES",16,403,72,22);
+   MakeButton("SessionToggle","SESSIONS",92,403,72,22);
+   MakeButton("HistoryToggle","HISTORY",168,403,72,22);
+   MakeButton("NewsToggle","NEWS",244,403,72,22);
    MakeStatusMark("CandleMark");
    MakeStatusMark("SessionMark");
    MakeStatusMark("HistoryMark");
-   string ids[]={"CandleToggle","SessionToggle","HistoryToggle"};
+   MakeStatusMark("NewsMark");
+   string ids[]={"CandleToggle","SessionToggle","HistoryToggle","NewsToggle"};
    for(int i=0;i<ArraySize(ids);i++)
       ObjectSetInteger(0,PFX+ids[i],OBJPROP_FONTSIZE,8);
    SetDockExpanded(dock_expanded);
@@ -1189,6 +1201,7 @@ void OnDeinit(const int reason)
    EventKillTimer();
    if(candle_handle!=INVALID_HANDLE) IndicatorRelease(candle_handle);
    if(session_handle!=INVALID_HANDLE) IndicatorRelease(session_handle);
+   if(news_handle!=INVALID_HANDLE) IndicatorRelease(news_handle);
    ObjectsDeleteAll(0,PFX); // only our SRP_ objects
    ChartSetInteger(0,CHART_FOREGROUND,saved_chart_foreground);
    ChartRedraw();
@@ -1339,6 +1352,11 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,
       bool show=!((bool)ChartGetInteger(0,CHART_SHOW_TRADE_HISTORY));
       if(ChartSetInteger(0,CHART_SHOW_TRADE_HISTORY,show))
          RiskManagementAgent::SaveNumber("historyvisible",show?1.0:0.0);
+     }
+   else if(sparam==PFX+"NewsToggle")
+     {
+      ToggleIndicator(NEWS_NAME,"Battlestation\\NewsMarkers",news_handle);
+      BuildChartObjects();
      }
    else if(sparam==PFX+"DockCollapse") SetDockExpanded(!dock_expanded);
    else if(sparam==PFX+"PickSL")

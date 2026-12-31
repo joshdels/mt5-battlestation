@@ -16,9 +16,15 @@ and drawings.
 - Ensure labels do not obscure inputs and status text fits inside the panel.
 - Reset button state after every chart-object click.
 - Keep each collapse control visible in both states, with a native hit target and
-  an explicit feature label on compact tabs. Use a small native status mark plus
-  ON/OFF text for chart tools; use navy/slate for controls and blue only for an
-  active state. Verify icon fonts in MT5 before using them.
+  an explicit feature label on compact tabs. Use navy/slate for controls and blue
+  only for an active state. Verify icon fonts in MT5 before using them.
+- Chart Tools dock holds four switches — CANDLES, SESSIONS, HISTORY, NEWS — in a
+  320px-wide dock. At that width the button face carries the tool **name only**,
+  with a small native status mark (blue = ON, grey = OFF), a lit background when
+  on, and the ON/OFF wording in the button **tooltip**. If you add a fifth
+  switch, re-space all buttons and marks (`CreateDockControls`, `PositionDock`,
+  `SetDockExpanded`, `RefreshIndicatorButtons` must stay in step) and keep the
+  centered caption clear of the left status mark rather than letting text clip.
 - Avoid custom bitmap assets when standard MT5 controls or short text work.
 - Compile after edits and request an in-terminal visual check when one cannot be
   performed automatically.

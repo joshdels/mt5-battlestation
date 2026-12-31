@@ -1,35 +1,39 @@
 # Session Markers
 
 `SessionMarkers.mq5` is a chart-only indicator. It draws vertical lines for
-trading sessions, day/week boundaries, and economic-calendar news. It never
-trades and has no on-chart panel — everything is set in the MT5 indicator
-**Inputs** tab.
+trading sessions and day/week/month boundaries. It never trades and has no
+on-chart panel — everything is set in the MT5 indicator **Inputs** tab.
+
+Economic-calendar news arrows used to live here; they are now the separate
+[News Markers](NEWS_MARKERS.md) indicator so they can be toggled independently of
+the session lines.
 
 It only draws lines whose name starts with `SM_`, and on removal it deletes
 only those. Your own drawings, positions, and chart settings are left alone.
-Its labels and news arrows draw behind foreground panels such as the Simple Risk
-Panel, while remaining visible on the open chart.
+Its labels draw behind foreground panels such as the Simple Risk Panel, while
+remaining visible on the open chart.
 
 ## Examples by timeframe
 
 **M30:** violet-red Asia, blue London, and orange-red US session lines appear
-alongside day/week separators. The orange arrows mark matching calendar news.
+alongside day/week separators. (The orange news arrows in the screenshot come
+from the separate News Markers indicator.)
 
 ![Session Markers on an XAUUSD M30 demo chart](images/session-markers-m30.png)
 
 **H4:** individual session-open lines are hidden to avoid crowding. Day and week
-separators remain, and news arrows can still appear.
+separators remain.
 
 ![Session Markers on an XAUUSD H4 demo chart](images/session-markers-h4.png)
 
-**Daily:** week and month separators replace day lines. Session-open lines and
-news arrows are hidden at this scale.
+**Daily:** week and month separators replace day lines. Session-open lines are
+hidden at this scale.
 
 ![Session Markers on an XAUUSD Daily demo chart](images/session-markers-d1.png)
 
 These demo charts also contain other drawings and indicators. Session Markers
-owns the session/split lines and calendar news arrows, not the moving averages,
-shaded price areas, or trade levels visible in the screenshots.
+owns the session/split lines only, not the news arrows (News Markers), moving
+averages, shaded price areas, or trade levels visible in the screenshots.
 
 ## What it draws
 
@@ -50,27 +54,9 @@ shaded price areas, or trade levels visible in the screenshots.
   - Daily and higher: **week** plus **month** separators (labelled `Jan`,
     `Feb`, …) — day lines are dropped.
   Each level has its own color, width, style, and look-back count.
-- **News** — a colored arrow sits above the candle at each economic-calendar
-  event that matches the chart symbol's currencies. Color shows importance:
-  red = high, orange = moderate, silver = low. **Click a news arrow to pop up
-  its details** (event name, importance, time). Set the window with
-  `InpNewsDaysBack` and `InpNewsDaysAhead` (e.g. 7 for a week of upcoming
-  events), the floor with `InpNewsMinImportance`, and the arrow size with
-  `InpNewsArrowSize`. Upcoming events (past the last candle) ride the current
-  price. News arrows appear on intraday charts only; Daily and higher hide them.
 
-By default news currencies are taken from the chart symbol (e.g. EURUSD → EUR
-and USD). Override with `InpNewsCurrencies`, a comma list such as `USD,JPY`.
-
-## News requires the MT5 calendar
-
-News lines only appear when the terminal's economic calendar has data:
-
-- Log in with a **MetaQuotes** demo or real account.
-- Enable the calendar: **Tools > Options > Community** (allow news / calendar).
-
-If no calendar data is available, the indicator prints a one-line hint to the
-Experts log and simply draws no news lines; sessions and splits still work.
+For economic-calendar news arrows, see the separate
+[News Markers](NEWS_MARKERS.md) indicator.
 
 ## Install
 
